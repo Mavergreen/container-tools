@@ -19,7 +19,7 @@ include(Mavericks)          # build conventions
 include(MavericksSparkle)   # the Sparkle updater .app builder
 
 # Single-source the version from the repo root (this project's source dir is updater/). Derived
-# from UPSTREAM_VERSION + the shipped tags, not read from a committed file.
+# by release.yml's version-check, not read from a committed file.
 include("${CMAKE_SOURCE_DIR}/../cmake/ContainerToolsVersion.cmake")
 container_tools_version(MAVERICKS_DOCKER_VERSION "${CMAKE_SOURCE_DIR}/..")
 

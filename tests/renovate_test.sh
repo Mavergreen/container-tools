@@ -31,7 +31,7 @@ for m in cfg.get("customManagers", []):
             sys.exit(0)
 sys.exit(1)
 EOF
-# UPSTREAM_VERSION is the committed input the version derives from. VERSION is NOT checked here: it
+# UPSTREAM_VERSION is the committed date a dev build falls back to. VERSION is NOT checked here: it
 # is a build product (gitignored), so requiring it would fail on a fresh clone -- and the committed
 # copy this replaces is precisely what drifted to .2 while releases were at .14.
 [ -s "$ROOT/UPSTREAM_VERSION" ] || { echo "UPSTREAM_VERSION missing/empty" >&2; exit 1; }
