@@ -1,0 +1,1 @@
+Container Tools installs and runs exactly as before; this release only rebuilds it with golang-126 1.26.11-mavericks.32 and clang22 22.1.8-mavericks.35.

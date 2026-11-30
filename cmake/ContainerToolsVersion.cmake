@@ -1,5 +1,5 @@
-# Container Tools is its own upstream (see INGREDIENTS.md), versioned YYYYMMDD.N. release.yml's ver
-# job decides the version and stamps it into VERSION (a gitignored build product) before anything
+# Container Tools is its own upstream (see INGREDIENTS.md), versioned YYYYMMDD.N. release.yml's
+# version-check job decides the version and stamps it into VERSION (a gitignored build product) before anything
 # configures. A dev build with no VERSION gets the committed UPSTREAM_VERSION, the bare date.
 #
 # Not shipyard's mavericks_resolve_version(): that derives <upstream>-mavericks.N, the port scheme.

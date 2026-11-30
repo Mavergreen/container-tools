@@ -5,11 +5,12 @@ an input to the product; the *own upstream* is the thing a repo exists to port.
 
 **This repo is its own upstream.** It assembles several independent docker components around its own
 code (`cmake/`, `menubar/`, `payload/`, the updater), so it versions itself by date, `YYYYMMDD.N`, with
-no `-mavericks.N` axis. `UPSTREAM_VERSION` is the date this repo's own code last changed:
+no `-mavericks.N` axis (see `## Versioning`). The date is the UTC day this repo's own code last changed,
+derived by shipyard's `release-version.sh`; `UPSTREAM_VERSION` is only what a dev build with no `VERSION`
+falls back to:
 
-- A release carrying any change besides ingredient pins sets `UPSTREAM_VERSION` to that day (by hand,
-  in the same change) and ships as `<date>.1`.
-- An ingredient-only repackage keeps the date and ships as `<date>.(N+1)`. The repackage caller runs
+- A release carrying any change besides ingredient pins ships as `<date>.1`, that change's day.
+- An ingredient-only repackage keeps the last tag's date and ships as `<date>.(N+1)`. The repackage caller runs
   with `own-upstream-paths: ""`, so every pin under `components/` is an ingredient.
 
 Releases through `20260727-mavericks.37` used the port scheme. Sparkle orders `20261018.1` after them.
@@ -30,7 +31,7 @@ Releases through `20260727-mavericks.37` used the port scheme. Sparkle orders `2
 | MacOSX10.9 SDK, Sparkle framework | `Mavergreen/shipyard@v1` | ✅ github-actions manager tracks the tag | `@v1` is a *moving* tag: content changes without the pin changing, so nothing auto-repackages |
 
 Not ingredients: `cmake/`, `menubar/`, `payload/`, and the updater are this repo's own code. A change
-there moves `UPSTREAM_VERSION` to the day of the change, and you cut the release deliberately
+there moves the derived date to the day of the change, and you cut the release deliberately
 (`workflow_dispatch` with `local_release=true`), which ships `<date>.1`.
 
 ## Why the patch counts as an ingredient
@@ -61,6 +62,10 @@ declared below as `on-target:` deviations and stays manual acceptance on a real 
 No upstream release notes: there is no single upstream to link. The product bundles six components
 (docker-cli, docker-compose, docker-machine, lazydocker, boot2docker, golang), each an ingredient
 with its own pin; their changes are named in each release's generated "Build ingredients" section.
+
+## Versioning
+
+- self-upstream-date
 
 ## Conformance deviations
 
