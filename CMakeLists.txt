@@ -14,8 +14,8 @@ find_package(MavericksShipyard REQUIRED)
 # The product version (feeds the .pkg name + the release tag). Nothing here needs PROJECT_VERSION --
 # MAVERICKS_DOCKER_VERSION carries it.
 #
-# Derived, never committed: release.yml computes it from UPSTREAM_VERSION plus the shipped tags and
-# writes VERSION as a build product. The committed VERSION this replaces had drifted to
+# Derived, never committed: release.yml's version-check derives it with shipyard's release-version.sh
+# and writes VERSION as a build product. The committed VERSION this replaces had drifted to
 # 20260727-mavericks.2 while releases were at .14.
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/ContainerToolsVersion.cmake")
 container_tools_version(MAVERICKS_DOCKER_VERSION "${CMAKE_CURRENT_SOURCE_DIR}")

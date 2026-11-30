@@ -1,1 +1,1 @@
-VERSION    # release.yml stamps the version its ver job decided here; cmake configure and the Sparkle updater bundle both read it back
+VERSION    # release.yml stamps the version its version-check job decided here; cmake configure and the Sparkle updater bundle both read it back
