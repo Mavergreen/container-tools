@@ -4,16 +4,10 @@
   "include": ["/usr/local/mavergreen/shipyard/share/cmake/MavericksShipyard/mavericks-presets.json"],
   "configurePresets": [
     {
-      "name": "native",
-      "inherits": "mavericks-native",
-      "displayName": "native — build on Mavericks 10.9 (system clang)",
-      "cacheVariables": { "MAVERICKS_DOCKER_EXPECTED_MODE": "native" }
-    },
-    {
-      "name": "cross",
-      "inherits": "mavericks-cross",
-      "displayName": "cross — build for Mavericks 10.9 on a modern host",
-      "cacheVariables": { "MAVERICKS_DOCKER_EXPECTED_MODE": "cross" }
+      "name": "x86_64",
+      "inherits": "mavericks-x86_64",
+      "displayName": "x86_64 — build for Mavericks 10.9, on 10.9 or a modern host",
+      "cacheVariables": { "MAVERICKS_DOCKER_EXPECTED_MODE": "x86_64" }
     },
     {
       "name": "iso",
@@ -24,30 +18,20 @@
     }
   ],
   "buildPresets": [
-    { "name": "native", "configurePreset": "native" },
-    { "name": "cross", "configurePreset": "cross" },
+    { "name": "x86_64", "configurePreset": "x86_64" },
     { "name": "iso", "configurePreset": "iso" }
   ],
   "testPresets": [
-    { "name": "native", "configurePreset": "native", "output": { "outputOnFailure": true } },
-    { "name": "cross", "configurePreset": "cross", "output": { "outputOnFailure": true } },
+    { "name": "x86_64", "configurePreset": "x86_64", "output": { "outputOnFailure": true } },
     { "name": "iso", "configurePreset": "iso", "output": { "outputOnFailure": true } }
   ],
   "workflowPresets": [
     {
-      "name": "native",
+      "name": "x86_64",
       "steps": [
-        { "type": "configure", "name": "native" },
-        { "type": "build", "name": "native" },
-        { "type": "test", "name": "native" }
-      ]
-    },
-    {
-      "name": "cross",
-      "steps": [
-        { "type": "configure", "name": "cross" },
-        { "type": "build", "name": "cross" },
-        { "type": "test", "name": "cross" }
+        { "type": "configure", "name": "x86_64" },
+        { "type": "build", "name": "x86_64" },
+        { "type": "test", "name": "x86_64" }
       ]
     },
     {

@@ -128,15 +128,11 @@ jobs:
       - name: Record the pre-build tree
         run: sh "$SHIPYARD_SCRIPTS/assert-tree-clean.sh" --record
 
-      # spec: mavericks-presets.json's mavericks-native/-cross environment sets MAVERICKS_BUILD_ROOT
-      #       from $penv{TMPDIR}/mm-build, and a preset's own environment overrides the real one -- so
-      #       this must derive from the SAME $TMPDIR the presets read, not from $RUNNER_TEMP, or every
-      #       reference below would point somewhere the configure step never wrote.
+      # spec: mavericks-presets.json -- mavericks-x86_64's binaryDir is $env{MAVERICKS_BUILD_ROOT}/${sourceDirName}-x86_64
       - name: Build out of tree
-        run: echo "MAVERICKS_BUILD_ROOT=$TMPDIR/mm-build" >> "$GITHUB_ENV"
-
-      - name: Derive the cross build directory
-        run: echo "CROSS_BUILD_DIR=${TMPDIR:-/tmp}/mm-build/$(basename "$PWD")-cross" >> "$GITHUB_ENV"
+        run: |
+          echo "MAVERICKS_BUILD_ROOT=$RUNNER_TEMP/mm-build" >> "$GITHUB_ENV"
+          echo "X86_64_BUILD_DIR=$RUNNER_TEMP/mm-build/$(basename "$PWD")-x86_64" >> "$GITHUB_ENV"
 
       # The ingredient pin list is derived from repackage-on-ingredient-bump.yml's own paths, so the
       # repackage trigger and the release notes can't drift -- but a glob that matches nothing would
@@ -169,11 +165,11 @@ jobs:
         env:
           MAVERICKS_SDK_CACHE: ${{ env.MAVERICKS_BUILD_ROOT }}/.sdk-cache
         run: |
-          shipyard-cmake --preset cross
-          shipyard-cmake --build --preset cross
-          shipyard-ctest --preset cross
-          ls -l "$CROSS_BUILD_DIR/docker-cli/docker" "$CROSS_BUILD_DIR/docker-compose/docker-compose" \
-            "$CROSS_BUILD_DIR/docker-machine/docker-machine" "$CROSS_BUILD_DIR/lazydocker/lazydocker"
+          shipyard-cmake --preset x86_64
+          shipyard-cmake --build --preset x86_64
+          shipyard-ctest --preset x86_64
+          ls -l "$X86_64_BUILD_DIR/docker-cli/docker" "$X86_64_BUILD_DIR/docker-compose/docker-compose" \
+            "$X86_64_BUILD_DIR/docker-machine/docker-machine" "$X86_64_BUILD_DIR/lazydocker/lazydocker"
 
       - name: The build must not have written into the source tree
         run: sh "$SHIPYARD_SCRIPTS/assert-tree-clean.sh"
@@ -183,7 +179,7 @@ jobs:
       - name: Stage + upload packaging inputs
         if: needs.version-check.outputs.package == 'true'
         run: |
-          CROSS="$CROSS_BUILD_DIR"
+          CROSS="$X86_64_BUILD_DIR"
           mkdir -p stage
           cp "$CROSS/docker-cli/docker"            stage/docker
           cp "$CROSS/docker-compose/docker-compose" stage/docker-compose
@@ -286,8 +282,8 @@ jobs:
           sudo ln -s "$MavericksShipyard_DIR/mavericks-presets.json" "$presets"
 
       # platform: ubuntu-latest also leaves $TMPDIR unset, and the iso preset's own environment
-      #           computes MAVERICKS_BUILD_ROOT from $penv{TMPDIR} the same way shipyard's hidden
-      #           native/cross presets do -- so TMPDIR itself has to be real before --preset iso runs.
+      #           computes MAVERICKS_BUILD_ROOT from $penv{TMPDIR} -- so TMPDIR itself has to be real
+      #           before --preset iso runs.
       - name: Build out of tree
         run: |
           echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"

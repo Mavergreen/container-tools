@@ -24,12 +24,12 @@ set(CMAKE_OSX_DEPLOYMENT_TARGET 10.9)
 set(CMAKE_OSX_ARCHITECTURES x86_64)
 
 # Build-mode detection at configure time. "iso" = Docker-driven boot2docker.iso build
-# (its own preset; no Go/SDK, no native/cross). Otherwise: "native" = compiling ON
-# Mavericks 10.9 (pkgsrc go126 present), "cross" = a modern host cross-compiling for 10.9.
+# (its own preset; no Go/SDK). Otherwise the x86_64 preset: "mavericks" = compiling ON
+# Mavericks 10.9 (pkgsrc go126 present), "modern" = a modern host compiling for 10.9.
 if(MAVERICKS_DOCKER_EXPECTED_MODE STREQUAL "iso")
   set(MAVERICKS_DOCKER_MODE "iso")
 else()
-  set(MAVERICKS_DOCKER_MODE "cross")
+  set(MAVERICKS_DOCKER_MODE "modern")
   # Native 10.9 Go toolchain. Prefer the mavericks-golang native .pkg (/usr/local/mavergreen/go126):
   # its go.env ships the CC wrapper the build relies on (SDK + target flags + legacy shim). pkgsrc go126
   # (/opt/pkg/go126) is a fallback that only works once that wrapper is upstreamed into it.
@@ -44,32 +44,26 @@ else()
     execute_process(COMMAND sw_vers -productVersion
       OUTPUT_VARIABLE _osv OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
     if(_osv MATCHES "^10\\.9\\.")
-      set(MAVERICKS_DOCKER_MODE "native")
+      set(MAVERICKS_DOCKER_MODE "mavericks")
     endif()
   endif()
 endif()
 message(STATUS "container-tools ${MAVERICKS_DOCKER_VERSION} — build: ${MAVERICKS_DOCKER_MODE}")
 
-# Require a per-mode preset: nothing may configure into an unqualified "build/" that
-# can't tell native from cross (and would clobber the synced tree). The presets set
-# MAVERICKS_DOCKER_EXPECTED_MODE + a distinct out-of-tree binaryDir.
+# Require a preset: nothing may configure into an unqualified "build/" (which would clobber the
+# synced tree). The presets set MAVERICKS_DOCKER_EXPECTED_MODE + a distinct out-of-tree binaryDir.
 if(NOT DEFINED MAVERICKS_DOCKER_EXPECTED_MODE)
   message(FATAL_ERROR
-    "Configure via a preset: 'cmake --preset native' on Mavericks, or "
-    "'cmake --preset cross' on a modern host. Direct 'cmake -B <dir>' is disabled.")
-endif()
-# And fail fast if a preset is used on the wrong machine.
-if(NOT MAVERICKS_DOCKER_EXPECTED_MODE STREQUAL MAVERICKS_DOCKER_MODE)
-  message(FATAL_ERROR "preset expects a '${MAVERICKS_DOCKER_EXPECTED_MODE}' build but this machine "
-    "does a '${MAVERICKS_DOCKER_MODE}' build — wrong preset for this host.")
+    "Configure via a preset: 'cmake --preset x86_64', or 'cmake --preset iso' for the boot2docker.iso. "
+    "Direct 'cmake -B <dir>' is disabled.")
 endif()
 
 
 if(NOT MAVERICKS_DOCKER_MODE STREQUAL "iso")
-  # The Go compiler: go126-cross on PATH (cross) or the mavericks-golang native go126 .pkg (native). Both
+  # The Go compiler: go126-cross on PATH (modern) or the mavericks-golang native go126 .pkg (mavericks). Both
   # ship the CC wrapper as the default CC in go.env, so a plain `go build` targets darwin/amd64 10.9
-  # correctly and links the legacy shim. (native therefore REQUIRES the .pkg toolchain, not pkgsrc go126.)
-  if(MAVERICKS_DOCKER_MODE STREQUAL "native")
+  # correctly and links the legacy shim. (mavericks therefore REQUIRES the .pkg toolchain, not pkgsrc go126.)
+  if(MAVERICKS_DOCKER_MODE STREQUAL "mavericks")
     set(MAVERICKS_DOCKER_GO "${MAVERICKS_DOCKER_NATIVE_GO}")
   else()
     set(MAVERICKS_DOCKER_GO "go")

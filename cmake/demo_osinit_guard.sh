@@ -42,7 +42,7 @@ echo "guard says: $guard"
 # --- RUN check on the native arch (proves no fault / no regression) ---
 # On the 10.9 box the shim supplies clock_gettime et al.; modern macOS needs none.
 CGO=1; LD="-mmacosx-version-min=10.9 -Wl,-undefined,dynamic_lookup"
-if [ "$(mavericks_docker_mode)" = native ]; then
+if [ "$(mavericks_docker_mode)" = mavericks ]; then
   A="$ROOT/build/legacy-support/lib/libMacportsLegacySupport.a"
   [ -f "$A" ] || { echo "build the shim first (shipyard-cmake --build <dir>); need $A"; exit 2; }
   CC=${CC:-/usr/bin/clang}; LD="$A -lresolv $LD"
