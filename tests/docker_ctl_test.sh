@@ -483,7 +483,10 @@ case_overview_status() {
 case_overview_api_hang_is_bounded() {
   setup; stub_ready Running hang; stub_launchctl 0
   t0=$(date +%s); st=$(ov_field state)
-  [ $(( $(date +%s) - t0 )) -le 6 ] || fail "overview-status must finish within ~5 s on a hung API"
+  # The probe's own budget is 5 s; sourcing the scripts and the other checks add a variable 0.3-0.7 s
+  # (more on a busy NFS checkout), and date +%s rounds to whole seconds. 8 still tells "bounded" from
+  # the stub's 30 s hang, and still catches the budget growing to 10 s.
+  [ $(( $(date +%s) - t0 )) -le 8 ] || fail "overview-status must finish within ~5 s on a hung API"
   [ "$st" = finishing-setup ] || fail "a hung API -> finishing-setup (got: $st)"
   teardown
 }
