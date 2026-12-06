@@ -36,9 +36,13 @@ echo "ok: installed and linked"
 
 # Every shipped Go executable runs on 10.9 -- the failure class (a dyld fault at launch, like Go's
 # osinit_hack notify crash) that inspecting the binaries cannot rule out. `docker compose` also proves
-# the CLI finds its compose plugin in the container-tools tree (the cli-plugins patch).
+# the CLI finds its compose plugin in the container-tools tree (the cli-plugins patch), and `docker buildx`
+# its buildx plugin; `docker build --help` naming `docker buildx build` proves plain `docker build` is
+# BuildKit's, not the deprecated legacy builder's (no daemon needed: checked 2026-12-05).
 runs "docker --version"             'Docker version'         "$B/docker" --version
 runs "docker compose version"       'Docker Compose version' "$B/docker" compose version
+runs "docker buildx version"        'github.com/docker/buildx' "$B/docker" buildx version
+runs "docker build is buildx's"     'docker buildx build'    "$B/docker" build --help
 runs "docker-compose --version"     'Docker Compose version' "$B/docker-compose" --version
 runs "docker-machine --version"     'docker-machine version' "$B/docker-machine" --version
 runs "lazydocker --version"         'Version'                "$B/lazydocker" --version
