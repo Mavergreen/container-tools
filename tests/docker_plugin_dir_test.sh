@@ -16,5 +16,7 @@ grep -q '^+.*filepath\.Join(filepath\.Dir(exe), "\.\.", "lib", "docker", "cli-pl
 grep -q 'install -m 0755 "$DOCKER"  "$T/bin/docker"' "$R/cmake/package_pkg.sh" \
   && grep -q 'install -m 0755 "$COMPOSE" "$T/lib/docker/cli-plugins/docker-compose"' "$R/cmake/package_pkg.sh" \
   || fail "package_pkg.sh must stage docker in bin/ and compose in lib/docker/cli-plugins of the same tree"
+grep -q 'install -m 0755 "$BUILDX" "$T/lib/docker/cli-plugins/docker-buildx"' "$R/cmake/package_pkg.sh" \
+  || fail "package_pkg.sh must stage docker-buildx in lib/docker/cli-plugins of the same tree"
 grep -q 'components/docker-cli/patches' "$R/cmake/build_docker_cli.sh" || fail "build_docker_cli.sh must apply the docker-cli patches"
 echo "PASS: docker_plugin_dir_test"

@@ -1,6 +1,6 @@
 # Container Tools for Mavericks (standalone)
 
-Docker on Mac OS X 10.9 Mavericks: `docker`, `docker compose`, `docker-machine`, `lazydocker` and `docked`, plus the `boot2docker.iso` the Docker VM boots. Unpack it anywhere. Nothing is installed, nothing runs at login, and nothing updates itself.
+Docker on Mac OS X 10.9 Mavericks: `docker`, `docker compose`, `docker buildx`, `docker-machine`, `lazydocker` and `docked`, plus the `boot2docker.iso` the Docker VM boots. Unpack it anywhere. Nothing is installed, nothing runs at login, and nothing updates itself.
 
 For the managed version, which sets up the VM, starts it at login, shows its state in the menu bar and keeps itself up to date, install the `.pkg` from the same release instead.
 
