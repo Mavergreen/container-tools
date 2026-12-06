@@ -6,7 +6,7 @@
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 fail=0
-for s in build_docker_cli build_docker_compose build_docker_machine build_lazydocker; do
+for s in build_docker_cli build_docker_compose build_docker_machine build_lazydocker build_docker_buildx; do
   f="$ROOT/cmake/$s.sh"
   grep -q '"\$GO" build -trimpath' "$f" || { echo "go_reproducible_test: FAIL: $s.sh's go build lacks -trimpath" >&2; fail=1; }
   grep -q 'ffile-prefix-map=\$PWD=' "$f" && grep -q 'ffile-prefix-map=\$(pwd -P)=' "$f" \

@@ -226,6 +226,24 @@ ExternalProject_Add(lazydocker
   BUILD_BYPRODUCTS "${LAZY_BIN}"
 )
 
+# docker-buildx (the BuildKit CLI plugin; a go.mod module, ./cmd/buildx). Same module build as compose.
+mavericks_docker_read_pin("${CMAKE_SOURCE_DIR}/components/docker-buildx" BX_REPO BX_REF BX_DIGEST)
+set(BX_SRC     "${MAVERICKS_DOCKER_SRC_CACHE}/docker-buildx-${BX_REF}")
+set(BX_OUT     "${CMAKE_BINARY_DIR}/docker-buildx")
+set(BUILDX_BIN "${BX_OUT}/docker-buildx")
+ExternalProject_Add(docker_buildx
+  SOURCE_DIR       "${BX_SRC}"
+  DOWNLOAD_COMMAND sh "${MavericksShipyard_SCRIPTS}/clone_pinned.sh"
+                     "${BX_REPO}" "${BX_REF}" "${BX_DIGEST}" "${BX_SRC}"
+  UPDATE_COMMAND   ""
+  BUILD_IN_SOURCE  TRUE
+  CONFIGURE_COMMAND ""
+  BUILD_COMMAND    sh "${CMAKE_SOURCE_DIR}/cmake/build_docker_buildx.sh"
+                     <SOURCE_DIR> "${BX_OUT}" "${MAVERICKS_DOCKER_GO}" "${BX_REF}" "${BX_DIGEST}"
+  INSTALL_COMMAND  ""
+  BUILD_BYPRODUCTS "${BUILDX_BIN}"
+)
+
 # Fail-closed build-artifact gates (run after `shipyard-cmake --build`).
 add_test(NAME compat_guard
   COMMAND sh "${MavericksShipyard_SCRIPTS}/assert_binary_compatible.sh" "${DOCKER_BIN}")
@@ -264,6 +282,14 @@ add_test(NAME sdk_coverage_lazydocker
              --fetch-script "${MavericksShipyard_SCRIPTS}/fetch_sdk.sh"
              "${LAZY_BIN}")
 
+# docker-buildx through the same 10.9-safety gates.
+add_test(NAME compat_guard_buildx
+  COMMAND sh "${MavericksShipyard_SCRIPTS}/assert_binary_compatible.sh" "${BUILDX_BIN}")
+add_test(NAME sdk_coverage_buildx
+  COMMAND sh "${CMAKE_SOURCE_DIR}/cmake/sdk_coverage.sh"
+             --fetch-script "${MavericksShipyard_SCRIPTS}/fetch_sdk.sh"
+             "${BUILDX_BIN}")
+
 # Unit tests (script behavior + output invariants). Output-asserting ones take the
 # built artifact path; self-contained ones run from the source tree.
 add_test(NAME docker_cli_unit
@@ -276,7 +302,7 @@ add_test(NAME sdk_coverage_test
   COMMAND sh "${CMAKE_SOURCE_DIR}/tests/sdk_coverage_test.sh" "${DOCKER_BIN}"
              "${MavericksShipyard_SCRIPTS}/fetch_sdk.sh")
 # Self-contained (no built binary needed).
-foreach(t scaffold_test renovate_test hotplug_source_test docker_resize_test vm_provider_seam_test autosize_policy_test autosize_tick_test docker_compose_test go_toolchain_pinned_test go_reproducible_test docked_test relocatable_test docker_machine_patches_test docker_common_test docker_ctl_test docker_sync_image_test docker_menubar_test docker_plugin_dir_test postinstall_hook_test)
+foreach(t scaffold_test renovate_test hotplug_source_test docker_resize_test vm_provider_seam_test autosize_policy_test autosize_tick_test docker_compose_test docker_buildx_test go_toolchain_pinned_test go_reproducible_test docked_test relocatable_test docker_machine_patches_test docker_common_test docker_ctl_test docker_sync_image_test docker_menubar_test docker_plugin_dir_test postinstall_hook_test)
   add_test(NAME ${t} COMMAND sh "${CMAKE_SOURCE_DIR}/tests/${t}.sh")
 endforeach()
 # These need the Mac's own userland (BSD stat -f, sed -i ''). Off macOS (the Linux build job) they
