@@ -20,6 +20,7 @@ Releases through `20260727-mavericks.37` used the port scheme. Sparkle orders `2
 | docker CLI | `components/docker-cli/version` (`REPO=` + `REF=` + `DIGEST=`) | ✅ `git-refs` + `currentDigest` | watched path → repackage dispatched → `<date>.(N+1)` |
 | docker CLI patch overlay | `components/docker-cli/patches/*.patch` | n/a (this repo's own fix) | **is** an ingredient — it is applied into the built binary, so a change rebuilds it |
 | docker Compose | `components/docker-compose/version` | ✅ `git-refs` + `currentDigest` | same |
+| docker buildx (the BuildKit plugin `docker build` uses) | `components/docker-buildx/version` | ✅ `git-refs` + `currentDigest` | same |
 | docker Compose patch overlay | `components/docker-compose/patches/*.patch` | n/a (this repo's own fix) | **is** an ingredient: applied into compose's vendored modules (0001 lets compose find docker-buildx beside itself, so `docker compose build` uses BuildKit) |
 | docker Machine | `components/docker-machine/version` | ✅ `git-refs` + `currentDigest` | same |
 | docker Machine patch overlay | `components/docker-machine/patches/*.patch` | n/a (this repo's own fix) | **is** an ingredient: applied into the built binary with shipyard's `apply_patches.sh` (0001 lets `create` survive Fusion 8.5's guest-side shared-folder mount failing on boot2docker's 5.15 kernel) |
@@ -62,8 +63,8 @@ declared below as `on-target:` deviations and stays manual acceptance on a real 
 
 ## Upstream release notes
 
-No upstream release notes: there is no single upstream to link. The product bundles six components
-(docker-cli, docker-compose, docker-machine, lazydocker, boot2docker, golang), each an ingredient
+No upstream release notes: there is no single upstream to link. The product bundles eight components
+(docker-cli, docker-compose, docker-buildx, docker-machine, lazydocker, boot2docker, golang, clang22), each an ingredient
 with its own pin; their changes are named in each release's generated "Build ingredients" section.
 
 ## Versioning

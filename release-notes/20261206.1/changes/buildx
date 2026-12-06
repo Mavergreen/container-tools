@@ -1,0 +1,1 @@
+Docker builds, including docker compose build, now use BuildKit, so newer Dockerfile features like setting file permissions while copying, heredocs and cache mounts work on your Mac.
