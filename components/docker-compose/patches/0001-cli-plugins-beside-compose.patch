@@ -1,0 +1,47 @@
+Subject: cli-plugins: compose finds docker-buildx in the directory it runs from
+
+compose looks up plugins through its own copy of docker/cli's plugin manager, which
+components/docker-cli/patches/0001 does not reach, so `docker compose build` fell back to the
+legacy builder. Search the directory compose runs from (links resolved), where buildx sits.
+
+--- a/vendor/github.com/docker/cli/cli-plugins/manager/manager_unix.go
++++ b/vendor/github.com/docker/cli/cli-plugins/manager/manager_unix.go
+@@ -2,6 +2,11 @@
+ 
+ package manager
+ 
++import (
++	"os"
++	"path/filepath"
++)
++
+ // defaultSystemPluginDirs are the platform-specific locations to search
+ // for plugins in order of preference.
+ //
+@@ -12,9 +17,25 @@
+ // 3. Platform-specific defaultSystemPluginDirs (as defined below).
+ //
+ // [ConfigFile.CLIPluginsExtraDirs]: https://pkg.go.dev/github.com/docker/cli@v26.1.4+incompatible/cli/config/configfile#ConfigFile.CLIPluginsExtraDirs
+-var defaultSystemPluginDirs = []string{
++var defaultSystemPluginDirs = append(ownPluginDirs(),
+ 	"/usr/local/lib/docker/cli-plugins",
+ 	"/usr/local/libexec/docker/cli-plugins",
+ 	"/usr/lib/docker/cli-plugins",
+ 	"/usr/libexec/docker/cli-plugins",
++)
++
++// ownPluginDirs is Container Tools for Mavericks' tree, as seen from compose: compose is itself a
++// plugin there, at <tree>/lib/docker/cli-plugins/docker-compose, beside docker-buildx, and the tree
++// may be anywhere (the .pkg's install, or wherever the standalone archive is unpacked). So the
++// directory compose runs from, links resolved (bin/docker-compose is a link to it), is searched
++// first: that is how `docker compose build` finds buildx and uses BuildKit.
++func ownPluginDirs() []string {
++	exe, err := os.Executable()
++	if err != nil {
++		return nil
++	}
++	if real, err := filepath.EvalSymlinks(exe); err == nil {
++		exe = real
++	}
++	return []string{filepath.Dir(exe)}
+ }

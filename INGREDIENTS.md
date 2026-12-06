@@ -20,6 +20,7 @@ Releases through `20260727-mavericks.37` used the port scheme. Sparkle orders `2
 | docker CLI | `components/docker-cli/version` (`REPO=` + `REF=` + `DIGEST=`) | ✅ `git-refs` + `currentDigest` | watched path → repackage dispatched → `<date>.(N+1)` |
 | docker CLI patch overlay | `components/docker-cli/patches/*.patch` | n/a (this repo's own fix) | **is** an ingredient — it is applied into the built binary, so a change rebuilds it |
 | docker Compose | `components/docker-compose/version` | ✅ `git-refs` + `currentDigest` | same |
+| docker Compose patch overlay | `components/docker-compose/patches/*.patch` | n/a (this repo's own fix) | **is** an ingredient: applied into compose's vendored modules (0001 lets compose find docker-buildx beside itself, so `docker compose build` uses BuildKit) |
 | docker Machine | `components/docker-machine/version` | ✅ `git-refs` + `currentDigest` | same |
 | docker Machine patch overlay | `components/docker-machine/patches/*.patch` | n/a (this repo's own fix) | **is** an ingredient: applied into the built binary with shipyard's `apply_patches.sh` (0001 lets `create` survive Fusion 8.5's guest-side shared-folder mount failing on boot2docker's 5.15 kernel) |
 | lazydocker | `components/lazydocker/version` | ✅ `git-refs` + `currentDigest` | same |
@@ -39,9 +40,11 @@ there moves the derived date to the day of the change, and you cut the release d
 `cmake/build_boot2docker.sh` applies every `components/boot2docker/patches/*.patch` into the iso build,
 and `cmake/build_docker_cli.sh` applies every `components/docker-cli/patches/*.patch` into the docker
 CLI build (adding `/usr/local/mavergreen/container-tools/lib/docker/cli-plugins` to its plugin search
-list), and `cmake/build_docker_machine.sh` applies every `components/docker-machine/patches/*.patch`
+list), `cmake/build_docker_compose.sh` applies every `components/docker-compose/patches/*.patch` into
+compose's vendored modules (compose finds plugins through its own copy of docker/cli, which the
+docker-cli patch never reaches), and `cmake/build_docker_machine.sh` applies every `components/docker-machine/patches/*.patch`
 into docker-machine, so each patch overlay changes the shipped product exactly as a version bump would. The caller
-watches `components/**`, which covers all three — and generated release notes describe a patch by its
+watches `components/**`, which covers all four — and generated release notes describe a patch by its
 subject line and line delta rather than a meaningless byte count.
 
 ## Acceptance is manual for the iso
@@ -71,5 +74,6 @@ with its own pin; their changes are named in each release's generated "Build ing
 
 - scheme: Container Tools is its own upstream (its own code around bundled ingredients, no single release of someone else's to repackage), so it versions itself by date as YYYYMMDD.N with no -mavericks.N axis
 - unlinked:components/boot2docker/version:BASE: a Debian slim base-image refresh publishes no change notes
+- unlinked:components/*/patches/*: our own patches, each described by its Subject line and in the table above
 - on-target:docker-vm: VMware Fusion does not run nested in the QEMU guest, so the Docker VM itself, and everything that needs its daemon (docked, docker run, VM create/start/stop), is accepted by hand on a real Mac
 - on-target:menubar-gui: the guest has no screen, so the menu bar app's and the updater's GUI are accepted by hand on a real Mac; the smoke checks only that both are installed

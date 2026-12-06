@@ -12,6 +12,7 @@ cat > "$T/go" <<'EOF'
 #!/bin/sh
 printf '%s %s\n' "$1" "${GOTOOLCHAIN:-unset}" >> "$GO_STUB_LOG"
 [ "$1" = version ] && { echo "go version go1.26.10 darwin/amd64"; exit 0; }
+[ "$1" = mod ] && exit 0   # build_docker_compose.sh vendors before it patches
 while [ $# -gt 0 ]; do [ "$1" = -o ] && { : > "$2"; exit 0; }; shift; done
 exit 1
 EOF

@@ -204,6 +204,7 @@ ExternalProject_Add(docker_compose
   CONFIGURE_COMMAND ""
   BUILD_COMMAND    sh "${CMAKE_SOURCE_DIR}/cmake/build_docker_compose.sh"
                      <SOURCE_DIR> "${CO_OUT}" "${MAVERICKS_DOCKER_GO}" "${CO_REF}"
+                     "${MavericksShipyard_SCRIPTS}/apply_patches.sh"
   INSTALL_COMMAND  ""
   BUILD_BYPRODUCTS "${COMPOSE_BIN}"
 )
