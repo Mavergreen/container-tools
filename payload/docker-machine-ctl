@@ -28,6 +28,30 @@ _refuse_without_room() { # verb  -- end the op and fail if the Mac can't fit the
   exit 1
 }
 
+_ctr_id() { # id -- a container ID as docker prints it: 12-64 lowercase hex digits, nothing else
+  case "$1" in ''|*[!0-9a-f]*) echo "Not a container ID: $1" >&2; return 1 ;; esac
+  [ ${#1} -ge 12 ] && [ ${#1} -le 64 ] || { echo "Not a container ID: $1" >&2; return 1; }
+}
+
+# The window's Containers pane (containers, container, container-logs, container-shell). One line per
+# container after "version 1": ID, name, image, state, status, ports, Compose project, and the URL of
+# its first TCP port published on every address (reachable at the VM's), each tab-separated.
+_containers() {
+  _ps=$(_with_timeout "${MAVERICKS_DOCKER_CONTAINERS_TIMEOUT:-10}" docker --context "$CONTEXT" ps -a \
+        --format '{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}\t{{.Ports}}\t{{.Label "com.docker.compose.project"}}' 2>/dev/null) \
+    || return 1
+  _ip=
+  case "$_ps" in *'->'*/tcp*) _ip=$(docker --context "$CONTEXT" context inspect "$CONTEXT" --format '{{.Endpoints.docker.Host}}' 2>/dev/null \
+                                    | sed -n 's|^tcp://\([^:/]*\):.*|\1|p') ;; esac
+  echo "version 1"
+  [ -z "$_ps" ] || printf '%s\n' "$_ps" | awk -F'\t' -v OFS='\t' -v ip="$_ip" '{
+    url = ""
+    if (ip != "" && match($6, /(0\.0\.0\.0|::):[0-9]+->[0-9]+\/tcp/)) {
+      p = substr($6, RSTART, RLENGTH); sub(/->.*/, "", p); sub(/.*:/, "", p); url = "http://" ip ":" p
+    }
+    print $1, $2, $3, $4, $5, $6, $7, url }'
+}
+
 case "${1:-}" in
   status)  status_word ;;
   # Starting or restarting Docker applies a size change self-sizing is holding for a restart.
@@ -95,5 +119,18 @@ case "${1:-}" in
   migrate) exec docker-machine-migrate ;;
   vmx-pid) vm_pid ;;
   overview-status) overview_status "${2:-}" ;;
-  *) echo "usage: docker-machine-ctl {status|start|stop|restart|image-status|image-upgrade|resource-status|disk-status|reclaimable|free-space|auto-free|disk-advice|enlarge-disk-plan|enlarge-disk [GB]|resize [--memory MB] [--cpus N] [--restart]|autosize on|off|status|readiness|ensure-ready|repair|diagnostics|readiness-version|login-status|login-on|login-off|setup|migrate|vmx-pid|overview-status [--full]}" >&2; exit 2 ;;
+  containers) _containers ;;
+  # A container action; what docker said when it fails, on stdout for the window to show.
+  container)
+    case "${2:-}" in start|stop|restart|remove) ;; *) echo "usage: docker-machine-ctl container start|stop|restart|remove ID" >&2; exit 2 ;; esac
+    _ctr_id "${3:-}" || exit 2
+    # remove keeps the container's volumes (no -v): they can hold the user's data.
+    if [ "$2" = remove ]; then set -- rm -f "$3"; else set -- "$2" "$3"; fi
+    _with_timeout 60 docker --context "$CONTEXT" "$@" 2>&1 >/dev/null ;;
+  container-logs) _ctr_id "${2:-}" || exit 2; _with_timeout 15 docker --context "$CONTEXT" logs --tail 1000 "$2" 2>&1 ;;
+  # For Terminal: an interactive shell in the container, bash where it has one.
+  container-shell)
+    _ctr_id "${2:-}" || exit 2
+    exec docker --context "$CONTEXT" exec -it "$2" sh -c 'if command -v bash >/dev/null 2>&1; then exec bash; fi; exec sh' ;;
+  *) echo "usage: docker-machine-ctl {status|start|stop|restart|image-status|image-upgrade|resource-status|disk-status|reclaimable|free-space|auto-free|disk-advice|enlarge-disk-plan|enlarge-disk [GB]|resize [--memory MB] [--cpus N] [--restart]|autosize on|off|status|readiness|ensure-ready|repair|diagnostics|readiness-version|login-status|login-on|login-off|setup|migrate|vmx-pid|overview-status [--full]|containers|container start|stop|restart|remove ID|container-logs ID|container-shell ID}" >&2; exit 2 ;;
 esac
