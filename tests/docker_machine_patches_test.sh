@@ -40,4 +40,12 @@ grep -l '^+suspend\.disabled' "$ROOT"/components/docker-machine/patches/*.patch 
 _p=$(grep -l '^+vcpu\.hotadd = "TRUE"$' "$ROOT"/components/docker-machine/patches/*.patch || true)
 [ -n "$_p" ] || fail "no patch adds vcpu.hotadd = \"TRUE\" to the vmwarefusion .vmx template"
 grep -q '^+++ b/drivers/vmwarefusion/vmx_darwin.go' $_p || fail "the vcpu.hotadd patch must target drivers/vmwarefusion/vmx_darwin.go"
+# The user's macOS temp dir is shared with the VM at its own path (2026-12-07), so binds from $TMPDIR
+# work as on Docker Desktop: the driver does it in create and on every start, from tested helpers.
+_p=$(grep -l '^+++ b/drivers/vmwarefusion/usertemp.go' "$ROOT"/components/docker-machine/patches/*.patch || true)
+[ -n "$_p" ] || fail "no patch adds drivers/vmwarefusion/usertemp.go (the user temp share)"
+grep -q '^+++ b/drivers/vmwarefusion/usertemp_test.go' $_p || fail "the user temp share's helpers need their Go test in the same patch"
+[ "$(grep -c '^+[[:space:]]*d\.shareUserTemp()$' $_p)" -eq 2 ] || fail "shareUserTemp must be called twice, in Create and in Start"
+grep -q '^+[[:space:]]*command = guardedMount(shareDir, "/proc/mounts", command)$' $_p || fail "Start's /Users mount must be guarded, or it stacks another mount on every start"
+grep -q '^+[[:space:]]*argv := userTempGetconfArgv(os\.Geteuid(), os\.Getenv("SUDO_USER"))$' $_p || fail "under sudo, the temp folder must be the invoking user's, not root's"
 echo "docker_machine_patches_test: OK"

@@ -1,0 +1,489 @@
+Subject: vmwarefusion: share the user's macOS temp folder with the VM at its own path
+
+Docker Desktop shares /var/folders, so a bind mount from $TMPDIR works there;
+here only /Users was shared, and such a bind failed with "bind source path does
+not exist" (Prospero's subagent /out, 2026-12-02). Create and every start now add
+a Fusion share of this user's temp folder alone (getconf DARWIN_USER_TEMP_DIR,
+canonical; under sudo, the invoking user's) and mount it at the same path in the
+VM, owners and modes passed through as for /Users, with /var/folders linked to
+/private/var/folders. A share that can't be set up only warns.
+
+The mount binds boot2docker's /mnt/hgfs mount of the share, as upstream mounts
+/Users: after a cold boot Fusion refuses the share's own vmhgfs-fuse mount for
+about 50 s. On create, where /mnt/hgfs isn't mounted, vmhgfs-fuse mounts it.
+Start's mounts, /Users included, are guarded: a working mount is left alone
+(upstream stacked another on every start), a dead one is unmounted and redone,
+and a mount that comes up unreadable (vmhgfs-fuse exits 0 for a share Fusion
+lacks) is undone and reported.
+
+--- a/drivers/vmwarefusion/fusion_darwin.go
++++ b/drivers/vmwarefusion/fusion_darwin.go
+@@ -11,6 +11,7 @@
+ 	"io/ioutil"
+ 	"net"
+ 	"os"
++	"os/exec"
+ 	"path/filepath"
+ 	"regexp"
+ 	"runtime"
+@@ -418,6 +419,9 @@
+ 			}
+ 		}
+ 	}
++	if !d.NoShare {
++		d.shareUserTemp()
++	}
+ 	return nil
+ }
+ 
+@@ -443,15 +447,54 @@
+ 		if _, err := os.Stat(shareDir); err != nil && !os.IsNotExist(err) {
+ 			return err
+ 		} else if !os.IsNotExist(err) {
+-			// create mountpoint and mount shared folder
++			// create mountpoint and mount shared folder, unless a working mount is already there:
++			// boot2docker mounted it at boot, or a resumed VM kept it (see usertemp.go)
+ 			command := "([ ! -d " + shareDir + " ]&& sudo mkdir " + shareDir + "; sudo mount --bind /mnt/hgfs/" + shareDir + " " + shareDir + ") || ([ -f /usr/local/bin/vmhgfs-fuse ]&& sudo /usr/local/bin/vmhgfs-fuse -o nonempty -o allow_other .host:/" + shareName + " " + shareDir + ") || sudo mount -t vmhgfs -o uid=$(id -u),gid=$(id -g) .host:/" + shareName + " " + shareDir
++			command = guardedMount(shareDir, "/proc/mounts", command)
+ 			vmrun("-gu", B2DUser, "-gp", B2DPass, "runScriptInGuest", d.vmxPath(), "/bin/sh", command)
+ 		}
+ 	}
++	if !d.NoShare {
++		d.shareUserTemp()
++	}
+ 
+ 	return nil
+ }
+ 
++// shareUserTemp shares the user's macOS temp dir with the VM and mounts it at the same path there
++// (see usertemp.go). Added on every start, not only create, so VMs made before it get it too. A
++// share that can't be set up never fails the create or start: it warns, and only binds from
++// $TMPDIR are affected.
++func (d *Driver) shareUserTemp() {
++	argv := userTempGetconfArgv(os.Geteuid(), os.Getenv("SUDO_USER"))
++	if argv == nil {
++		log.Warnf("running as root: not sharing root's temp folder with the VM")
++		return
++	}
++	out, err := exec.Command(argv[0], argv[1:]...).Output()
++	if err != nil {
++		log.Warnf("cannot find this user's temp folder (%v); not sharing it with the VM", err)
++		return
++	}
++	dir, ok := canonicalUserTemp(strings.TrimSpace(string(out)))
++	if !ok {
++		log.Warnf("not sharing temp folder %q with the VM: not a plain directory path", strings.TrimSpace(string(out)))
++		return
++	}
++	// Fusion 8.5 exits 255 here once it has added the share, asking the guest's tools to mount it
++	// (patch 0001); and the share is already there on every start after the first. The mount below
++	// is what counts.
++	if _, _, err := vmrun("-gu", B2DUser, "-gp", B2DPass, "addSharedFolder", d.vmxPath(), userTempShareName, dir); err != nil {
++		log.Debugf("vmrun addSharedFolder %s: %v", userTempShareName, err)
++	}
++	if _, _, err := vmrun("-gu", B2DUser, "-gp", B2DPass, "setSharedFolderState", d.vmxPath(), userTempShareName, dir, "writable"); err != nil {
++		log.Debugf("vmrun setSharedFolderState %s: %v", userTempShareName, err)
++	}
++	if _, _, err := vmrun("-gu", B2DUser, "-gp", B2DPass, "runScriptInGuest", d.vmxPath(), "/bin/sh", userTempGuestCommand(dir)); err != nil {
++		log.Warnf("cannot mount temp folder %s in the VM (%v); binds from it won't work", dir, err)
++	}
++}
++
+ func (d *Driver) Stop() error {
+ 	_, _, err := vmrun("stop", d.vmxPath(), "nogui")
+ 	return err
+--- a/drivers/vmwarefusion/usertemp.go
++++ b/drivers/vmwarefusion/usertemp.go
+@@ -0,0 +1,81 @@
++package vmwarefusion
++
++import (
++	"os"
++	"path/filepath"
++	"regexp"
++)
++
++// The user's macOS temp dir ($TMPDIR, /var/folders/<xx>/<id>/T) is shared with the VM at its
++// canonical path, as Docker Desktop shares /var/folders, so bind mounts from it work. Only this
++// user's temp dir: nothing else under /private.
++const userTempShareName = "user-temp"
++
++// The path goes into a guest shell command, so only plain path characters pass.
++var userTempPathOK = regexp.MustCompile(`^/[A-Za-z0-9/._+-]*$`)
++
++// userTempGetconfArgv is the command that prints the temp dir to share. getconf reports the
++// effective user's, so under sudo it runs as the user who ran sudo; root with nobody behind it
++// gets nil: root's temp dir is not one to share.
++func userTempGetconfArgv(euid int, sudoUser string) []string {
++	if euid != 0 {
++		return []string{"getconf", "DARWIN_USER_TEMP_DIR"}
++	}
++	if sudoUser == "" || sudoUser == "root" {
++		return nil
++	}
++	return []string{"sudo", "-u", sudoUser, "getconf", "DARWIN_USER_TEMP_DIR"}
++}
++
++// canonicalUserTemp resolves raw (getconf DARWIN_USER_TEMP_DIR) to the directory's canonical path,
++// or reports false when there is nothing safe to share.
++func canonicalUserTemp(raw string) (string, bool) {
++	if raw == "" || !filepath.IsAbs(raw) {
++		return "", false
++	}
++	dir, err := filepath.EvalSymlinks(raw)
++	if err != nil || !userTempPathOK.MatchString(dir) {
++		return "", false
++	}
++	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
++		return "", false
++	}
++	return dir, true
++}
++
++// guardedMount runs mount at dir (a plain path) unless dir already holds a working mount, and
++// succeeds only if dir ends up holding one. Working means listed in the mount table and readable:
++// a vmhgfs-fuse whose daemon died, or one mounting a share Fusion lacks (it exits 0 for that, seen
++// live), is listed but unreadable. Such mounts are lazily unmounted first, and after a failed
++// mount, so none is left behind. mounts is the mount table, /proc/mounts in the guest.
++func guardedMount(dir, mounts, mount string) string {
++	working := "{ sudo test -d " + dir + " && grep -qsF ' " + dir + " ' " + mounts + "; }"
++	clear := "while grep -qsF ' " + dir + " ' " + mounts + "; do sudo umount -l " + dir + " || break; done"
++	return "{ " + working + " || { " + clear + "; { " + mount + "; } && " + working + " || { " + clear + "; false; }; }; }"
++}
++
++// userTempScript mounts the share at dir, guarded (a start that resumes a suspended VM finds it
++// there). It binds boot2docker's own mount of the share at /mnt/hgfs, as upstream mounts /Users:
++// after a cold boot Fusion refuses the share's own vmhgfs-fuse mount ("Error -107 cannot open
++// connection") for about the first 50 s, while /mnt/hgfs already works. On create /mnt/hgfs isn't
++// mounted (the shares came after boot), and vmhgfs-fuse mounts the share instead: nonempty, as
++// upstream's /Users mount, since after a reboot dockerd can restart a container binding dir before
++// this runs, creating dir in the VM. That only lets the mount succeed: such a container keeps the
++// empty VM directory it was given until it restarts, as with /Users. No uid/gid options: owners and modes pass through as on the
++// Mac, as with /Users. The exit status is the mount's, so a failed mount is reported.
++//
++// It also makes varFolders a link to /private/var/folders so that spelling resolves too. If a
++// container binding that spelling restarted before this ran, dockerd made varFolders a tree of
++// empty directories: it gives way to the link. Anything else there is left alone.
++func userTempScript(dir, mounts, varFolders string) string {
++	mount := guardedMount(dir, mounts,
++		"sudo mkdir -p "+dir+" && { sudo mount --bind /mnt/hgfs/"+userTempShareName+" "+dir+
++			" || sudo /usr/local/bin/vmhgfs-fuse -o nonempty -o allow_other .host:/"+userTempShareName+" "+dir+"; }")
++	link := "[ -L " + varFolders + " ] || { [ -d " + varFolders + " ] && [ -z \"$(sudo find " + varFolders + " ! -type d | head -n 1)\" ] && sudo find " + varFolders + " -depth -type d -exec rmdir {} \\;; [ -e " + varFolders + " ] || sudo ln -s /private/var/folders " + varFolders + "; }"
++	return mount + "; rc=$?; " + link + "; exit $rc"
++}
++
++// userTempGuestCommand is userTempScript for the guest's own paths.
++func userTempGuestCommand(dir string) string {
++	return userTempScript(dir, "/proc/mounts", "/var/folders")
++}
+--- a/drivers/vmwarefusion/usertemp_test.go
++++ b/drivers/vmwarefusion/usertemp_test.go
+@@ -0,0 +1,308 @@
++package vmwarefusion
++
++import (
++	"os"
++	"os/exec"
++	"path/filepath"
++	"reflect"
++	"strings"
++	"testing"
++)
++
++func TestCanonicalUserTemp(t *testing.T) {
++	dir := t.TempDir()
++	want, err := filepath.EvalSymlinks(dir)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if got, ok := canonicalUserTemp(dir + "/"); !ok || got != want {
++		t.Errorf("canonicalUserTemp(%q/) = %q, %v; want %q, true", dir, got, ok, want)
++	}
++	file := filepath.Join(dir, "file")
++	if err := os.WriteFile(file, nil, 0o600); err != nil {
++		t.Fatal(err)
++	}
++	spaced := filepath.Join(dir, "a b")
++	if err := os.Mkdir(spaced, 0o700); err != nil {
++		t.Fatal(err)
++	}
++	quoted := filepath.Join(dir, "it's")
++	if err := os.Mkdir(quoted, 0o700); err != nil {
++		t.Fatal(err)
++	}
++	for _, raw := range []string{"", filepath.Join(dir, "missing"), file, spaced, quoted, "x"} {
++		if got, ok := canonicalUserTemp(raw); ok {
++			t.Errorf("canonicalUserTemp(%q) = %q, true; want false", raw, got)
++		}
++	}
++}
++
++func TestUserTempGetconfArgv(t *testing.T) {
++	plain := []string{"getconf", "DARWIN_USER_TEMP_DIR"}
++	for _, c := range []struct {
++		euid     int
++		sudoUser string
++		want     []string
++	}{
++		{501, "", plain},
++		{501, "someone", plain},
++		// sudo docker-machine start: the temp folder is the invoking user's, not root's.
++		{0, "schmonz", []string{"sudo", "-u", "schmonz", "getconf", "DARWIN_USER_TEMP_DIR"}},
++		// Root with no user behind it has no temp folder worth sharing.
++		{0, "", nil},
++		{0, "root", nil},
++	} {
++		if got := userTempGetconfArgv(c.euid, c.sudoUser); !reflect.DeepEqual(got, c.want) {
++			t.Errorf("userTempGetconfArgv(%d, %q) = %q; want %q", c.euid, c.sudoUser, got, c.want)
++		}
++	}
++}
++
++func TestUserTempGuestCommandUsesTheGuestPaths(t *testing.T) {
++	dir := "/private/var/folders/t3/abc/T"
++	if got, want := userTempGuestCommand(dir), userTempScript(dir, "/proc/mounts", "/var/folders"); got != want {
++		t.Errorf("userTempGuestCommand =\n%s\nwant\n%s", got, want)
++	}
++}
++
++// guest is a fake VM for the guest scripts: a mount table file, a /var/folders path, and a sudo
++// that runs commands as they are except the two that touch FUSE. fuse is what vmhgfs-fuse does:
++// "ok" mounts; "silent" exits 0 leaving a listed but unreadable mount (Fusion lacks the share,
++// seen live); "fail" exits 7. umount -l drops the mount's last line from the table.
++type guest struct {
++	t                   *testing.T
++	root, dir, mounts   string
++	varFolders, fuseLog string
++	bind                string // "ok" once boot2docker has mounted the shares at /mnt/hgfs
++}
++
++func newGuest(t *testing.T) *guest {
++	root := t.TempDir()
++	g := &guest{t: t, root: root,
++		dir:        filepath.Join(root, "private/var/folders/t3/abc/T"),
++		mounts:     filepath.Join(root, "mounts"),
++		varFolders: filepath.Join(root, "var-folders"),
++		fuseLog:    filepath.Join(root, "fuse.log")}
++	g.write(g.mounts, "")
++	return g
++}
++
++func (g *guest) write(path, content string) {
++	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
++		g.t.Fatal(err)
++	}
++}
++
++func (g *guest) mountLine() string { return "vmhgfs-fuse " + g.dir + " fuse.vmhgfs-fuse rw 0 0\n" }
++
++func (g *guest) listed() int {
++	b, err := os.ReadFile(g.mounts)
++	if err != nil {
++		g.t.Fatal(err)
++	}
++	return strings.Count(string(b), " "+g.dir+" ")
++}
++
++func (g *guest) fuseCalls() int {
++	b, _ := os.ReadFile(g.fuseLog)
++	return strings.Count(string(b), "\n")
++}
++
++const guestStub = `sudo() {
++	case "$1" in
++	/usr/local/bin/vmhgfs-fuse)
++		eval "d=\${$#}"; echo "$*" >> "$FUSE_LOG"
++		case "$FUSE" in
++		ok) echo "vmhgfs-fuse $d fuse.vmhgfs-fuse rw 0 0" >> "$MOUNTS" ;;
++		silent) echo "vmhgfs-fuse $d fuse.vmhgfs-fuse rw 0 0" >> "$MOUNTS"; rmdir "$d" ;;
++		*) return 7 ;;
++		esac ;;
++	mount)
++		# mount --bind /mnt/hgfs/<share> <dir>: boot2docker's own mount of every share
++		[ "$2" = --bind ] && [ "$BIND" = ok ] || return 32
++		echo "$4" >> "$FUSE_LOG.bind"; echo "vmhgfs-fuse $4 fuse.vmhgfs-fuse rw 0 0" >> "$MOUNTS" ;;
++	umount)
++		awk -v d=" $3 " 'index($0, d) { last = NR } { l[NR] = $0 } END { for (i = 1; i <= NR; i++) if (i != last) print l[i] }' "$MOUNTS" > "$MOUNTS.new" && mv "$MOUNTS.new" "$MOUNTS"
++		mkdir -p "$3" ;;
++	*) "$@" ;;
++	esac
++}
++`
++
++func (g *guest) run(fuse, script string) error {
++	cmd := exec.Command("/bin/sh", "-c", guestStub+script)
++	cmd.Env = append(os.Environ(), "FUSE="+fuse, "BIND="+g.bind, "MOUNTS="+g.mounts, "FUSE_LOG="+g.fuseLog)
++	out, err := cmd.CombinedOutput()
++	if len(out) > 0 {
++		g.t.Logf("guest output:\n%s", out)
++	}
++	return err
++}
++
++func (g *guest) userTemp(fuse string) error {
++	return g.run(fuse, userTempScript(g.dir, g.mounts, g.varFolders))
++}
++
++func (g *guest) varFoldersIsTheLink() bool {
++	target, err := os.Readlink(g.varFolders)
++	return err == nil && target == "/private/var/folders"
++}
++
++func TestUserTempMountsAFreshVM(t *testing.T) {
++	g := newGuest(t)
++	if err := g.userTemp("ok"); err != nil {
++		t.Fatalf("exit: %v", err)
++	}
++	if n := g.listed(); n != 1 {
++		t.Errorf("%d mounts at the temp folder; want 1", n)
++	}
++	if !g.varFoldersIsTheLink() {
++		t.Error("/var/folders is not a link to /private/var/folders")
++	}
++}
++
++func TestUserTempLeavesAWorkingMountAlone(t *testing.T) {
++	g := newGuest(t)
++	if err := os.MkdirAll(g.dir, 0o700); err != nil {
++		t.Fatal(err)
++	}
++	g.write(g.mounts, g.mountLine())
++	if err := g.userTemp("ok"); err != nil {
++		t.Fatalf("exit: %v", err)
++	}
++	if n := g.fuseCalls(); n != 0 {
++		t.Errorf("vmhgfs-fuse ran %d times over a working mount; want 0", n)
++	}
++	if n := g.listed(); n != 1 {
++		t.Errorf("%d mounts at the temp folder; want 1", n)
++	}
++}
++
++// After a cold boot Fusion refuses a share's own vmhgfs-fuse mount ("Error -107 cannot open
++// connection") for about the first 50 s, while boot2docker's /mnt/hgfs mount of all shares already
++// works: binding from there comes first. On create /mnt/hgfs isn't mounted, so vmhgfs-fuse does it.
++func TestUserTempBindsFromMntHgfs(t *testing.T) {
++	g := newGuest(t)
++	g.bind = "ok"
++	if err := g.userTemp("fail"); err != nil {
++		t.Fatalf("exit: %v", err)
++	}
++	if n := g.listed(); n != 1 {
++		t.Errorf("%d mounts at the temp folder; want 1", n)
++	}
++	if b, _ := os.ReadFile(g.fuseLog + ".bind"); string(b) != g.dir+"\n" {
++		t.Errorf("bind mounts: %q; want one at %s", b, g.dir)
++	}
++}
++
++// A mount whose vmhgfs-fuse died (listed, unreadable) is unmounted and mounted again.
++func TestUserTempRemountsADeadMount(t *testing.T) {
++	g := newGuest(t)
++	g.write(g.mounts, g.mountLine()+g.mountLine())
++	if err := g.userTemp("ok"); err != nil {
++		t.Fatalf("exit: %v", err)
++	}
++	if n := g.fuseCalls(); n != 1 {
++		t.Errorf("vmhgfs-fuse ran %d times; want 1", n)
++	}
++	if n := g.listed(); n != 1 {
++		t.Errorf("%d mounts at the temp folder; want 1", n)
++	}
++}
++
++// vmhgfs-fuse exits 0 for a share Fusion doesn't have: the script must still fail, so the driver
++// warns, and must not leave the broken mount behind.
++func TestUserTempReportsAMissingShare(t *testing.T) {
++	g := newGuest(t)
++	if err := g.userTemp("silent"); err == nil {
++		t.Error("exit 0 though the share is missing")
++	}
++	if n := g.listed(); n != 0 {
++		t.Errorf("%d broken mounts left at the temp folder; want 0", n)
++	}
++}
++
++// A failed mount must fail the script, though the /var/folders link after it succeeds.
++func TestUserTempReportsAFailedMount(t *testing.T) {
++	g := newGuest(t)
++	if err := g.userTemp("fail"); err == nil {
++		t.Error("exit 0 though the mount failed")
++	}
++	if !g.varFoldersIsTheLink() {
++		t.Error("/var/folders is not a link to /private/var/folders")
++	}
++}
++
++// dockerd made /var/folders/... as plain empty directories (a container binding the /var/folders
++// spelling restarted before Start ran): they give way to the link.
++func TestUserTempReplacesEmptyVarFoldersDirectories(t *testing.T) {
++	g := newGuest(t)
++	if err := os.MkdirAll(filepath.Join(g.varFolders, "t3/abc/T/build"), 0o755); err != nil {
++		t.Fatal(err)
++	}
++	if err := g.userTemp("ok"); err != nil {
++		t.Fatalf("exit: %v", err)
++	}
++	if !g.varFoldersIsTheLink() {
++		t.Error("/var/folders is not a link to /private/var/folders")
++	}
++}
++
++// Anything but empty directories there is somebody's data: leave it.
++func TestUserTempKeepsAVarFoldersHoldingFiles(t *testing.T) {
++	g := newGuest(t)
++	sub := filepath.Join(g.varFolders, "t3/abc/T")
++	if err := os.MkdirAll(sub, 0o755); err != nil {
++		t.Fatal(err)
++	}
++	g.write(filepath.Join(sub, "data"), "keep")
++	if err := g.userTemp("ok"); err != nil {
++		t.Fatalf("exit: %v", err)
++	}
++	if b, err := os.ReadFile(filepath.Join(sub, "data")); err != nil || string(b) != "keep" {
++		t.Errorf("the file under /var/folders is gone (%v)", err)
++	}
++}
++
++func TestUserTempKeepsTheLink(t *testing.T) {
++	g := newGuest(t)
++	if err := os.Symlink("/private/var/folders", g.varFolders); err != nil {
++		t.Fatal(err)
++	}
++	if err := g.userTemp("ok"); err != nil {
++		t.Fatalf("exit: %v", err)
++	}
++	if !g.varFoldersIsTheLink() {
++		t.Error("/var/folders is not a link to /private/var/folders")
++	}
++}
++
++// Start's /Users mount, guarded: a working mount is left alone (upstream's command stacked
++// another vmhgfs-fuse on it at every start), a dead one is replaced.
++func TestGuardedMountSkipsAWorkingMount(t *testing.T) {
++	g := newGuest(t)
++	if err := os.MkdirAll(g.dir, 0o700); err != nil {
++		t.Fatal(err)
++	}
++	g.write(g.mounts, g.mountLine())
++	if err := g.run("ok", guardedMount(g.dir, g.mounts, "sudo /usr/local/bin/vmhgfs-fuse .host:/Users "+g.dir)); err != nil {
++		t.Fatalf("exit: %v", err)
++	}
++	if n := g.fuseCalls(); n != 0 {
++		t.Errorf("the mount ran %d times over a working mount; want 0", n)
++	}
++}
++
++func TestGuardedMountReplacesADeadMount(t *testing.T) {
++	g := newGuest(t)
++	g.write(g.mounts, g.mountLine())
++	if err := g.run("ok", guardedMount(g.dir, g.mounts, "sudo /usr/local/bin/vmhgfs-fuse .host:/Users "+g.dir)); err != nil {
++		t.Fatalf("exit: %v", err)
++	}
++	if n := g.listed(); n != 1 {
++		t.Errorf("%d mounts; want 1", n)
++	}
++	if n := g.fuseCalls(); n != 1 {
++		t.Errorf("the mount ran %d times; want 1", n)
++	}
++}
