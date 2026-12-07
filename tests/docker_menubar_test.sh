@@ -165,6 +165,13 @@ grep -q 'runVerb:@"containers"' "$M/MDContainersPane.m" || fail "the window list
 grep -q '@\[@"container", action, c.cid\]' "$M/MDContainersPane.m" || fail "container actions go through ctl container"
 grep -q 'container-logs' "$M/MDContainersPane.m" || fail "logs come from ctl container-logs"
 grep -q 'container-shell' "$M/MDContainersPane.m" || fail "Terminal runs ctl container-shell"
+# The shell opens in the user's default terminal (the shell-role handler for executables, which iTerm's
+# "Make Default Term" sets), named in the menus. A .command file would always go to Terminal.
+grep -q 'LSCopyDefaultRoleHandlerForContentType(CFSTR("public.unix-executable"), kLSRolesShell)' "$M/MDContainersPane.m" \
+  || fail "the shell must open in the default terminal"
+grep -q 'withApplication:MDTerminalPath()' "$M/MDContainersPane.m" || fail "the shell opens with the default terminal"
+grep -q '\.command"' "$M/MDContainersPane.m" && fail "a .command file ignores the default terminal"
+grep -q '@"Open in " stringByAppendingString:MDTerminalName()' "$M/MDContainersPane.m" || fail "the menu names the default terminal"
 grep -q 'Its volumes are kept' "$M/MDContainersPane.m" || fail "Remove confirms first and says volumes are kept"
 grep -q 'cancel.keyEquivalent = @"\\r"' "$M/MDContainersPane.m" || fail "Return cancels a Remove: it loses data"
 grep -q 'isEqualToString:@"version 1"' "$M/MDContainers.m" || fail "the container list must check its version line"

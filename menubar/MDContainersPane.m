@@ -21,6 +21,19 @@ static const CGFloat kSidebarMin = 140, kSidebarMax = 320;
 @property (strong) NSMutableDictionary *logWindows;   // cid -> NSWindow
 @end
 
+// The user's default terminal: the shell-role handler for executables, which iTerm's "Make iTerm2
+// Default Term" sets (and Terminal is otherwise). A .command file ignores it and opens in Terminal.
+static NSString *MDTerminalPath(void) {
+  NSString *b = CFBridgingRelease(LSCopyDefaultRoleHandlerForContentType(CFSTR("public.unix-executable"), kLSRolesShell));
+  NSWorkspace *ws = [NSWorkspace sharedWorkspace];
+  return (b ? [ws absolutePathForAppBundleWithIdentifier:b] : nil) ?: [ws absolutePathForAppBundleWithIdentifier:@"com.apple.Terminal"];
+}
+static NSString *MDTerminalName(void) {
+  NSString *path = MDTerminalPath();
+  NSDictionary *info = [NSBundle bundleWithPath:path].localizedInfoDictionary ?: [NSBundle bundleWithPath:path].infoDictionary;
+  return info[@"CFBundleDisplayName"] ?: info[@"CFBundleName"] ?: [[path lastPathComponent] stringByDeletingPathExtension] ?: @"Terminal";
+}
+
 @implementation MDContainersPane
 
 - (AppDelegate *)app { return (AppDelegate *)[NSApp delegate]; }
@@ -280,8 +293,17 @@ static const CGFloat kSidebarMin = 140, kSidebarMax = 320;
   if (a == @selector(openContainerInTerminal:)) return one.running;
   return [self respondsToSelector:a];
 }
-- (BOOL)validateMenuItem:(NSMenuItem *)i { return [self canPerform:i.action]; }
-- (BOOL)validateToolbarItem:(NSToolbarItem *)i { return [self canPerform:i.action]; }
+- (BOOL)validateMenuItem:(NSMenuItem *)i {
+  if (i.action == @selector(openContainerInTerminal:)) i.title = [@"Open in " stringByAppendingString:MDTerminalName()];
+  return [self canPerform:i.action];
+}
+- (BOOL)validateToolbarItem:(NSToolbarItem *)i {
+  if (i.action == @selector(openContainerInTerminal:)) {
+    i.label = MDTerminalName();
+    i.toolTip = [NSString stringWithFormat:@"Open a shell in the selected container, in %@", i.label];
+  }
+  return [self canPerform:i.action];
+}
 
 - (void)run:(NSString *)action on:(NSArray *)containers {
   for (MDContainer *c in containers) {
@@ -333,7 +355,8 @@ static const CGFloat kSidebarMin = 140, kSidebarMax = 320;
   if (u) [[NSWorkspace sharedWorkspace] openURL:u];
 }
 
-// A shell in the container, in a new Terminal window: a one-line .command file that runs ctl.
+// A shell in the container, in a new window of the default terminal: a small executable that runs
+// ctl and deletes itself. No extension, so it is opened as an executable, which the terminal runs.
 - (void)openContainerInTerminal:(id)s {
   MDContainer *c = [self one];
   if (!c) return;
@@ -341,14 +364,14 @@ static const CGFloat kSidebarMin = 140, kSidebarMax = 320;
   NSString *script = [NSString stringWithFormat:@"#!/bin/sh\nrm -f \"$0\"\nprintf '\\033]0;%%s\\007' '%@'\nexec '%@' container-shell %@\n",
                       c.name, ctl, c.cid];
   NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:
-                    [NSString stringWithFormat:@"container-shell-%@.command", c.cid]];
+                    [NSString stringWithFormat:@"container-shell-%@", c.cid]];
   NSError *e = nil;
   if (![script writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:&e]) {
     NSLog(@"Container Tools: could not write %@: %@", path, e);
     return;
   }
   [[NSFileManager defaultManager] setAttributes:@{NSFilePosixPermissions: @0700} ofItemAtPath:path error:NULL];
-  [[NSWorkspace sharedWorkspace] openFile:path withApplication:@"Terminal"];
+  [[NSWorkspace sharedWorkspace] openFile:path withApplication:MDTerminalPath()];
 }
 
 #pragma mark logs
