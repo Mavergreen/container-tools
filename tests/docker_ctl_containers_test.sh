@@ -36,6 +36,7 @@ case "$*" in
            printf '%b' "${PS_OUT:-}" ;;
   *" logs "*) echo "log line out"; echo "log line err" >&2 ;;
 esac
+[ "${DOCKER_RC:-0}" = 0 ] || echo "Error response from daemon: stub refused" >&2
 exit "${DOCKER_RC:-0}"
 EOF
   chmod +x "$BIN/docker"
@@ -60,6 +61,15 @@ case_containers_lists_them() {
 }
 
 # Only a port published on all addresses or 0.0.0.0 is reachable at the VM's address; UDP isn't a web page.
+# An address that merely ends in 0.0.0.0 is a specific address, not all of them.
+case_containers_url_needs_all_addresses() {
+  setup; stub_docker
+  export PS_OUT='0123456789ab\tweb\tnginx\trunning\tUp\t10.0.0.0:8080->80/tcp\t\n'
+  out=$(sh "$CTL" containers) || fail "containers exit 0"
+  [ "$(printf '%s\n' "$out" | sed -n 2p | cut -f8)" = "" ] || fail "10.0.0.0 is not 0.0.0.0 (got: $out)"
+  unset PS_OUT; teardown
+}
+
 case_containers_url_needs_a_tcp_port() {
   setup; stub_docker
   export PS_OUT='0123456789ab\tdns\tcoredns\trunning\tUp\t0.0.0.0:53->53/udp\t\n'\
@@ -108,7 +118,8 @@ case_container_rejects_bad_input() {
 
 case_container_failure_says_why() {
   setup; stub_docker; export DOCKER_RC=1
-  if sh "$CTL" container stop 0123456789ab >/dev/null 2>&1; then fail "a failed docker stop fails the verb"; fi
+  if out=$(sh "$CTL" container stop 0123456789ab 2>/dev/null); then fail "a failed docker stop fails the verb"; fi
+  printf '%s\n' "$out" | grep -q 'stub refused' || fail "a failed container verb says docker's reason on stdout (got: $out)"
   unset DOCKER_RC; teardown
 }
 
@@ -132,6 +143,7 @@ case_container_shell() {
 
 case_containers_lists_them
 case_containers_url_needs_a_tcp_port
+case_containers_url_needs_all_addresses
 case_containers_without_docker_fails
 case_containers_hang_is_bounded
 case_container_actions

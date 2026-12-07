@@ -35,7 +35,8 @@ static const int64_t kFetchTimeout = 30;   // a full overview on a loaded 10.9 b
     NSData *d = [[pipe fileHandleForReading] readDataToEndOfFile];
     [t waitUntilExit];
     if (codeOut) *codeOut = t.terminationStatus;
-    out = [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding];
+    out = [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding]
+       ?: [[NSString alloc] initWithData:d encoding:NSISOLatin1StringEncoding];   // a stray byte (docker logs) loses nothing
   } @catch (NSException *e) {
     if (codeOut) *codeOut = 127;   // ctl missing / not runnable
   }

@@ -112,7 +112,7 @@ static BOOL isChanging(NSString *s) {
   NSWindow *closing = n.object;
   dispatch_async(dispatch_get_main_queue(), ^{   // once it has gone
     for (NSWindow *w in [NSApp windows])
-      if (w != closing && w.isVisible && (w.styleMask & NSTitledWindowMask)) return;
+      if (w != closing && (w.isVisible || w.isMiniaturized) && (w.styleMask & NSTitledWindowMask)) return;
     [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
   });
 }
@@ -127,7 +127,8 @@ static BOOL isChanging(NSString *s) {
 // What each Docker command needs, for every menu and the toolbar: dimmed when it doesn't apply.
 - (BOOL)canPerform:(SEL)a {
   NSString *s = self.overview.state;
-  BOOL busy = isChanging(s), up = MDStateIsUp(s);
+  // Not isChanging: finishing-setup can last (a wedged daemon), and Stop or Repair is the way out.
+  BOOL busy = s == nil || [s isEqualToString:@"creating"] || [s hasPrefix:@"working:"], up = MDStateIsUp(s);
   if (a == @selector(doStart:))
     return !busy && ([s isEqualToString:@"stopped"] || ([s isEqualToString:@"host-disk-full"] && self.overview.vmxPid == 0));
   if (a == @selector(doStop:))         return !busy && up;
@@ -238,6 +239,10 @@ static BOOL isChanging(NSString *s) {
 - (void)userNotificationCenter:(NSUserNotificationCenter *)c didActivateNotification:(NSUserNotification *)n {
   [self showMainWindow:nil];
   if ([n.userInfo[@"failed"] boolValue]) [self.mainWindow showDiagnostics];
+}
+// Show ours as banners even while a window of ours is in front, where the system would file them away.
+- (BOOL)userNotificationCenter:(NSUserNotificationCenter *)c shouldPresentNotification:(NSUserNotification *)n {
+  return YES;
 }
 - (void)notifyFailure:(NSString *)title {
   NSUserNotification *n = [[NSUserNotification alloc] init];

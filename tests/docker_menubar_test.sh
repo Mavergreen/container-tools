@@ -180,6 +180,14 @@ grep -q 'runVerb:@"diagnostics"' "$M/MDMainWindow.m" || fail "the drawer shows c
 for gone in '@"Show Log"' '@"Show Diagnostics…"' '@"Enlarge VM Disk…"' '@"Start Docker at Login"' 'Troubleshoot'; do
   grep -q "$gone" "$AD" && fail "the status menu no longer has $gone"
 done
+# Review findings (2026-12-07), each a way the window misled or stranded someone.
+grep -q 'shouldPresentNotification' "$AD" || fail "a failure banner must show while a window of ours is in front"
+grep -q 'w.isMiniaturized' "$AD" || fail "a minimized window still keeps the app in the Dock"
+grep -q 'finishing-setup can last' "$AD" || fail "Stop and Repair stay available while setup won't finish"
+grep -q 'toolbar validateVisibleItems' "$M/MDContainersPane.m" || fail "the toolbar follows a refresh, not only clicks"
+grep -q 'mkdtemp' "$M/MDContainersPane.m" || fail "the shell script is kept out of the folders the VM shares"
+grep -q 'keyCode == 53' "$M/MDContainersPane.m" || fail "Escape still cancels a Remove"
+grep -q 'NSISOLatin1StringEncoding' "$M/MDController.m" || fail "output that isn't UTF-8 must still show"
 # Nothing newer than 10.9 (the SDK has none of it; the runtime would crash): a few likely slips.
 grep -nE 'secondaryLabelColor|NSVisualEffectView|NSStackView|labelColor\]|NSGridView' "$M"/*.m && fail "an API newer than 10.9"
 echo "docker_menubar_test: OK"

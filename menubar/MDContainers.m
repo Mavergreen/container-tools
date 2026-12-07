@@ -8,6 +8,8 @@
   return [self.state isEqualToString:@"running"] || [self.state isEqualToString:@"restarting"] ||
          [self.state isEqualToString:@"paused"];
 }
+- (NSInteger)portNumber { return self.port.integerValue; }
+- (BOOL)execable { return [self.state isEqualToString:@"running"]; }
 - (NSString *)port { return self.url.length ? [[self.url componentsSeparatedByString:@":"] lastObject] : @""; }
 @end
 

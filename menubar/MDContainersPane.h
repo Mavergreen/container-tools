@@ -5,6 +5,7 @@
 // Container menu, the toolbar and the table's contextual menu all reach its commands.
 @interface MDContainersPane : NSResponder
 @property (readonly, strong) NSView *view;
+@property (readonly, strong) NSView *initialFirstResponder;   // the table
 - (void)paneDidAppear;      // on screen: refresh, start the timer
 - (void)paneDidDisappear;   // window closed: stop the timer
 - (void)overviewChanged;    // a new overview arrived

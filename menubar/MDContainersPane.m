@@ -37,6 +37,7 @@ static NSString *MDTerminalName(void) {
 @implementation MDContainersPane
 
 - (AppDelegate *)app { return (AppDelegate *)[NSApp delegate]; }
+- (NSView *)initialFirstResponder { return self.table; }
 
 + (NSArray *)commandItems {
   NSMutableArray *a = [NSMutableArray array];
@@ -93,14 +94,15 @@ static NSString *MDTerminalName(void) {
   NSTableView *t = [[NSTableView alloc] initWithFrame:ts.bounds];
   NSArray *cols = @[@[@"name", @"Name", @170, @"name"], @[@"project", @"Project", @110, @"project"],
                     @[@"image", @"Image", @150, @"image"], @[@"status", @"Status", @130, @"state"],
-                    @[@"port", @"Port", @60, @"port"]];
+                    @[@"port", @"Port", @60, @"portNumber"]];
   for (NSArray *c in cols) {
     NSTableColumn *tc = [[NSTableColumn alloc] initWithIdentifier:c[0]];
     [tc.headerCell setStringValue:c[1]];
     tc.width = [c[2] doubleValue];
     tc.editable = NO;
-    tc.sortDescriptorPrototype = [NSSortDescriptor sortDescriptorWithKey:c[3] ascending:YES
-                                                               selector:@selector(localizedCaseInsensitiveCompare:)];
+    tc.sortDescriptorPrototype = [c[3] isEqualToString:@"portNumber"]
+      ? [NSSortDescriptor sortDescriptorWithKey:c[3] ascending:YES]
+      : [NSSortDescriptor sortDescriptorWithKey:c[3] ascending:YES selector:@selector(localizedCaseInsensitiveCompare:)];
     [t addTableColumn:tc];
   }
   t.sortDescriptors = @[[t.tableColumns[0] sortDescriptorPrototype]];
@@ -164,7 +166,8 @@ static NSString *MDTerminalName(void) {
 - (void)show:(NSArray *)containers reason:(NSString *)reason {
   self.all = containers ?: @[];
   NSArray *projects = [MDContainers projectsOf:self.all];
-  if (![projects isEqualToArray:self.projects]) {
+  // No answer (Docker stopped or slow) keeps the source list as it was, so a blip loses no selection.
+  if (containers && ![projects isEqualToArray:self.projects]) {
     id keep = [self sidebarSelection];
     self.projects = projects;
     [self reloadSidebarKeeping:keep];
@@ -235,7 +238,11 @@ static NSString *MDTerminalName(void) {
   id src = [self sidebarSelection];
   NSArray *rows = self.all;
   if (src != self.allItem) rows = [rows filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"project == %@", src]];
-  self.shown = [rows sortedArrayUsingDescriptors:self.table.sortDescriptors];
+  // Ties broken by name, then ID, so rows hold still across refreshes.
+  NSArray *by = [self.table.sortDescriptors arrayByAddingObjectsFromArray:@[
+    [NSSortDescriptor sortDescriptorWithKey:@"name" ascending:YES selector:@selector(localizedCaseInsensitiveCompare:)],
+    [NSSortDescriptor sortDescriptorWithKey:@"cid" ascending:YES]]];
+  self.shown = [rows sortedArrayUsingDescriptors:by];
   [self.table reloadData];
   NSMutableIndexSet *sel = [NSMutableIndexSet indexSet];
   [self.shown enumerateObjectsUsingBlock:^(MDContainer *c, NSUInteger i, BOOL *stop) {
@@ -243,6 +250,7 @@ static NSString *MDTerminalName(void) {
   }];
   [self.table selectRowIndexes:sel byExtendingSelection:NO];
   self.empty.hidden = (self.shown.count > 0);
+  [self.view.window.toolbar validateVisibleItems];   // a refresh is no user event: the toolbar wouldn't look
 }
 - (NSInteger)numberOfRowsInTableView:(NSTableView *)t { return self.shown.count; }
 - (id)tableView:(NSTableView *)t objectValueForTableColumn:(NSTableColumn *)col row:(NSInteger)r {
@@ -290,7 +298,7 @@ static NSString *MDTerminalName(void) {
   if (a == @selector(removeContainer:))         return cs.count > 0;
   if (a == @selector(showContainerLogs:))       return one != nil;
   if (a == @selector(openContainerInBrowser:))  return one.running && one.url.length > 0;
-  if (a == @selector(openContainerInTerminal:)) return one.running;
+  if (a == @selector(openContainerInTerminal:)) return one.execable;
   return [self respondsToSelector:a];
 }
 - (BOOL)validateMenuItem:(NSMenuItem *)i {
@@ -344,7 +352,13 @@ static NSString *MDTerminalName(void) {
   NSButton *cancel = [a addButtonWithTitle:@"Cancel"];
   remove.keyEquivalent = @"";        // Return cancels: removing loses data
   cancel.keyEquivalent = @"\r";
+  // NSAlert gives Escape to a "Cancel" button, but Return took its place: give Escape back.
+  id esc = [NSEvent addLocalMonitorForEventsMatchingMask:NSKeyDownMask handler:^NSEvent *(NSEvent *e) {
+    if (e.keyCode == 53 && e.window == a.window) { [cancel performClick:nil]; return nil; }
+    return e;
+  }];
   MDPresentAlert(a, self.view.window, ^(NSModalResponse r) {
+    [NSEvent removeMonitor:esc];
     if (r == NSAlertFirstButtonReturn) [self run:@"remove" on:cs];
   });
 }
@@ -361,10 +375,14 @@ static NSString *MDTerminalName(void) {
   MDContainer *c = [self one];
   if (!c) return;
   NSString *ctl = [MDToolPath(@"docker-machine-ctl") stringByReplacingOccurrencesOfString:@"'" withString:@"'\\''"];
-  NSString *script = [NSString stringWithFormat:@"#!/bin/sh\nrm -f \"$0\"\nprintf '\\033]0;%%s\\007' '%@'\nexec '%@' container-shell %@\n",
-                      c.name, ctl, c.cid];
-  NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:
-                    [NSString stringWithFormat:@"container-shell-%@", c.cid]];
+  NSString *name = [c.name stringByReplacingOccurrencesOfString:@"'" withString:@"'\\''"];
+  NSString *script = [NSString stringWithFormat:@"#!/bin/sh\nrm -rf \"$(dirname \"$0\")\"\nprintf '\\033]0;%%s\\007' '%@'\nexec '%@' container-shell %@\n",
+                      name, ctl, c.cid];
+  // In a private folder under /tmp: the VM shares /Users and $TMPDIR, so a container could rewrite
+  // a script left there before the terminal runs it.
+  char dir[] = "/tmp/container-shell.XXXXXX";
+  if (!mkdtemp(dir)) { NSLog(@"Container Tools: could not make a folder for the shell script"); return; }
+  NSString *path = [@(dir) stringByAppendingPathComponent:[NSString stringWithFormat:@"container-shell-%@", c.cid]];
   NSError *e = nil;
   if (![script writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:&e]) {
     NSLog(@"Container Tools: could not write %@: %@", path, e);
@@ -400,8 +418,16 @@ static NSString *MDTerminalName(void) {
     for (NSWindow *x in self.logWindows.allValues) if (x.isVisible) front = x;
     if (front) [w cascadeTopLeftFromPoint:NSMakePoint(NSMinX(front.frame) + 22, NSMaxY(front.frame) - 22)];
     else if (![w setFrameUsingName:@"MDContainerLogs"]) [w center];
-    [[NSNotificationCenter defaultCenter] addObserverForName:NSWindowWillCloseNotification object:w queue:nil
-                                                  usingBlock:^(NSNotification *n) { [n.object saveFrameUsingName:@"MDContainerLogs"]; }];
+    __weak MDContainersPane *weak = self;
+    NSString *cid = c.cid;
+    __block id token = [[NSNotificationCenter defaultCenter] addObserverForName:NSWindowWillCloseNotification object:w
+        queue:nil usingBlock:^(NSNotification *n) {
+      [n.object saveFrameUsingName:@"MDContainerLogs"];
+      [[NSNotificationCenter defaultCenter] removeObserver:token];
+      token = nil;
+      // Let go of it once it has finished closing, not while it is.
+      dispatch_async(dispatch_get_main_queue(), ^{ [weak.logWindows removeObjectForKey:cid]; });
+    }];
     self.logWindows[c.cid] = w;
   }
   [w makeKeyAndOrderFront:nil];

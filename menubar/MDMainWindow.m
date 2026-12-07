@@ -62,6 +62,7 @@ static NSString * const kStart = @"start", * const kStop = @"stop", * const kRes
   // The pane takes the container commands: between the content view and the window.
   self.pane.nextResponder = self.pane.view.nextResponder;
   self.pane.view.nextResponder = self.pane;
+  win.initialFirstResponder = self.pane.initialFirstResponder;   // so the pane is in the chain from the start
 
   NSToolbar *tb = [[NSToolbar alloc] initWithIdentifier:@"MDMainToolbar"];
   tb.delegate = self;
