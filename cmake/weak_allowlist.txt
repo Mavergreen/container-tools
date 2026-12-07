@@ -1,13 +1,7 @@
-# Undefined imports allowed to be absent on 10.9 because Go runtime-guards them
-# behind an OS-version check and never calls them on 10.9 (dynamic_lookup).
-_SecTrustEvaluateWithError
-_SecTrustCopyCertificateChain
-# osinit_hack_trampoline references this (absent < macOS 10.12). Safe only because
-# the go126 patch-src_runtime_sys__darwin.go version-guards the call so it never
-# runs on 10.9; imported but never bound. Remove this line if that patch is dropped.
-_notify_is_valid_token
-# Same osinit_hack area (fork+exec-hang workaround). The go126 toolchain's CC wrapper adds -Wl,-U for it;
+# The osinit_hack area (fork+exec-hang workaround). The go126 toolchain's CC wrapper adds -Wl,-U for it;
 # version-guarded so it never binds on 10.9. Defensive: not every binary emits the ref.
+# (SecTrustEvaluateWithError, SecTrustCopyCertificateChain and notify_is_valid_token were here until
+# 20261206.1: Recaulk defines them now, so no shipped binary imports them.)
 _xpc_date_create_from_current
 # Fundamental libc symbols that ARE resolved at runtime on 10.9 (verified: the binary
 # launches and runs — memcpy is used pervasively, so a missing bind would fault at
