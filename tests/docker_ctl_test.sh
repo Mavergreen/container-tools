@@ -54,6 +54,29 @@ case_status() {
   no_caches || fail "status writes no cache file"
   teardown
 }
+# 2026-12-07: Start Docker ran a second docker-machine start beside the login agent's boot. A verb
+# waits while another live op holds op.lock, then takes it.
+case_start_waits_for_another_op() {
+  setup
+  cat > "$BIN/docker-machine" <<EOF
+#!/bin/sh
+printf '%s\n' "\$*" >> "$DM_LOG"
+[ "\$1" = status ] && { echo Running; exit 0; }
+[ "\$1" = start ] && { [ -e "$WORK/other-done" ] && echo after >> "$WORK/order" || echo during >> "$WORK/order"; }
+exit 0
+EOF
+  chmod +x "$BIN/docker-machine"
+  mkdir -p "$MAVERICKS_DOCKER_STATE_DIR/op.lock"  # portability-ok: pre-creates a held lock for the test; no race
+  ( sleep 3; : > "$WORK/other-done"; rm -rf "$MAVERICKS_DOCKER_STATE_DIR/op.lock" ) &
+  _other=$!
+  echo start > "$MAVERICKS_DOCKER_STATE_DIR/op.lock/name"; echo "$_other" > "$MAVERICKS_DOCKER_STATE_DIR/op.lock/pid"
+  sh "$CTL" start >/dev/null 2>&1 || fail "start exit 0 after waiting"
+  wait "$_other" 2>/dev/null || :
+  [ "$(cat "$WORK/order" 2>/dev/null)" = after ] || fail "start must wait for the op that holds op.lock (got: $(cat "$WORK/order" 2>/dev/null))"
+  [ -d "$MAVERICKS_DOCKER_STATE_DIR/op.lock" ] && fail "start must release op.lock when done"
+  teardown
+}
+
 case_start_stop() {
   setup; stub_dm Running
   sh "$CTL" start >/dev/null || fail "start exit 0"
@@ -895,6 +918,7 @@ EOF
 
 case_status
 case_start_stop
+case_start_waits_for_another_op
 case_stop_marks_user_stopped
 case_failed_stop_marks_nothing
 case_up_verbs_clear_user_stopped

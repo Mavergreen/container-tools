@@ -1,0 +1,1 @@
+Start Docker no longer starts the Docker virtual machine a second time while it is already starting by itself after login or an update.

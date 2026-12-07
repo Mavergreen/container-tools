@@ -136,7 +136,14 @@ main() {
       exit 0
     fi
     # A size change self-sizing held for a restart applies now, as the VM starts.
-    if autosize_apply_pending || machine_start >>"$LOG" 2>&1; then clear_boot_refused; fi
+    # The boot holds op.lock, so the menu reads working:start and ctl's verbs wait for it.
+    if autosize_apply_pending; then clear_boot_refused
+    elif op_try_begin start; then
+      if machine_start >>"$LOG" 2>&1; then clear_boot_refused; fi
+      op_end
+    else
+      log "a ctl operation began; skipping this tick"; announce; exit 0
+    fi
   fi
   [ "$(machine_status)" = "Running" ] && { clear_boot_refused; sync_context; autosize_tick; }
   _disk=$(disk_refresh)

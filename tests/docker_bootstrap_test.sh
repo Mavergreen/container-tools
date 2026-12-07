@@ -551,6 +551,28 @@ EOF
 
 case_op_in_progress_skips
 
+# --- Case: the tick's own boot holds op.lock as "start" ---
+# 2026-12-07: a login-agent boot and a Start Docker click ran two docker-machine starts at once,
+# because the tick booted without the lock. Holding it makes the menu read working:start (Start
+# dims) and makes ctl's verbs wait for the boot.
+case_boot_holds_op_lock() {
+  setup; make_docker
+  cat > "$BIN/docker-machine" <<EOF
+#!/bin/sh
+printf '%s\n' "\$*" >> "$DM_LOG"
+case "\$1" in
+  status) echo Stopped ;;
+  start)  cat "$MAVERICKS_DOCKER_STATE_DIR/op.lock/name" > "$WORK/started" 2>/dev/null || echo none > "$WORK/started" ;;
+esac
+EOF
+  chmod +x "$BIN/docker-machine"
+  sh "$BOOT" || fail "start path should exit 0"
+  [ "$(cat "$WORK/started" 2>/dev/null)" = start ] || fail "the tick must boot holding op.lock as start (got: $(cat "$WORK/started" 2>/dev/null))"
+  [ -d "$MAVERICKS_DOCKER_STATE_DIR/op.lock" ] && fail "the tick must release op.lock after booting"
+  teardown
+}
+case_boot_holds_op_lock
+
 # --- Case: VMware paused the VM for host disk space -> say so, and leave the machine alone ---
 # Every docker-machine command waits on the pause, so a tick that starts the VM only piles on.
 # The state and a notification say what to do. Holds even while an op owns the machine.

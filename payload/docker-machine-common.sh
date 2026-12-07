@@ -124,10 +124,19 @@ user_stopped() { # true when the user stopped the VM during this boot; drops a m
   return 1
 }
 
+# It waits while another live op holds the lock (2026-12-07: Start Docker ran a second docker-machine
+# start beside the login agent's boot), then takes it. A dead owner's lock is reclaimed.
 op_begin() { # name  — announce a long op: create the lock, so the state reads working:<name>
   _op=${1:-working}   # tolerate a zero-arg call under the callers' `set -u`
   mkdir -p "$STATE_DIR" 2>/dev/null || true
-  mkdir "$OP_LOCK" 2>/dev/null || true  # portability-ok: runs only on the Mac (BSD mkdir is atomic)
+  _waited=
+  until mkdir "$OP_LOCK" 2>/dev/null; do  # portability-ok: runs only on the Mac (BSD mkdir is atomic)
+    [ "$(cat "$OP_LOCK/pid" 2>/dev/null)" = "$$" ] && break   # ours already
+    op_in_progress || continue                                # reclaimed: take it
+    [ -n "$_waited" ] || { _waited=1; log "$_op: waiting for $(op_name) to finish"
+                           echo "Waiting for Docker's $(op_name) to finish..." >&2; }
+    sleep 1
+  done
   printf '%s\n' "$_op" > "$OP_LOCK/name" 2>/dev/null || true
   printf '%s\n' "$$" > "$OP_LOCK/pid" 2>/dev/null || true
   announce
