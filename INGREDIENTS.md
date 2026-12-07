@@ -71,6 +71,10 @@ with its own pin; their changes are named in each release's generated "Build ing
 
 - self-upstream-date
 
+## Trust
+
+- trust: deviates: trust behaviour untested in this product; awaits the shipyard harness (shipyard QUEUE 219 part 3)
+
 ## Conformance deviations
 
 - scheme: Container Tools is its own upstream (its own code around bundled ingredients, no single release of someone else's to repackage), so it versions itself by date as YYYYMMDD.N with no -mavericks.N axis
