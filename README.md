@@ -35,17 +35,14 @@ The tested starting baseline for GUI workloads (Signal, 1Password, etc.) is **2 
 
 There is no established host minimum: a lightly loaded Mac can run the VM below this baseline, but host RAM pressure, swap activity, and disk fill rate all affect performance. Watch Activity Monitor if things feel sluggish.
 
-**To adjust resources:**
+**To adjust resources:** open Mavericks Container Tools from the menu-bar icon, then choose **Preferences…** in its app menu. Pick Memory and CPUs and click **Apply**; if Docker has to restart for the change, you're asked first, and running containers stop. From the command line: `docker-machine-ctl resize --memory MB --cpus N` (add `--restart` to allow the restart). Raising VM RAM also grows the VM's `.vmem` file on disk; **Start Docker** will refuse if the Mac lacks sufficient free space.
 
-1. Close any Porthole apps and other running containers.
-2. Stop the Docker VM: Container Tools menu → **Stop Docker** (or `docker-machine-ctl stop`).
-3. In VMware Fusion, open the **container-tools** VM settings and change Memory and Processors. Raising VM RAM also grows the VM's `.vmem` file on disk; **Start Docker** will refuse if the Mac lacks sufficient free space.
-4. Verify the change: `docker-machine-ctl resource-status` should report the new values (`source=vmx` confirms the VMX file is current).
-5. Start the VM: Container Tools menu → **Start Docker**.
+**Size automatically** (in Preferences; on for a new VM) grows the VM while it's busy and, after days of light use, shrinks it at the next restart. Choosing a size yourself turns it off.
 
 **Container shared memory:** Each Porthole app container is started with `--shm-size 512m`. This sets an upper bound on `/dev/shm`; it does not reserve RAM ahead of time. (256 MiB was tested as a reference value; there is no 64 MiB production default.) Changing the SHM limit for an existing container requires stopping and recreating it with its named volumes intact — an intentional step, not something that happens automatically. Moving a monitor between displays does not restart apps.
 
 ## Troubleshooting
 
 - Logs: `~/Library/Logs/Mavergreen/container-tools/bootstrap.log`
-- CPU and RAM: adjust "container-tools" VM settings in VMware Fusion (see Resource sizing above)
+- Diagnostics: open Mavericks Container Tools, then **View → Show Diagnostics** (or `docker-machine-ctl diagnostics`)
+- CPU and RAM: see Resource sizing above

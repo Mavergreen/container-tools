@@ -86,19 +86,18 @@ grep -q 'overview.disk' "$AD" || fail "the disk line must come from the overview
 grep -q '@"Disk: ' "$AD" || fail "the menu must show a 'Disk: …' line"
 grep -q '@"Disk almost full: ' "$AD" || fail "a low disk must read 'Disk almost full: …'"
 grep -q 'diskLow' "$AD" || fail "a low disk must raise the icon's attention badge"
-grep -q '@"Free Up Space…"' "$AD" || fail "the menu must offer 'Free Up Space…'"
+grep -q '@"Free Up Space…"' "$ROOT/menubar/MDMainMenu.m" || fail "the Docker menu must offer 'Free Up Space…'"
 grep -q 'runVerb:@"reclaimable"' "$AD" || fail "Free Up Space must confirm with what the reclaimable verb reports"
 grep -q 'runAndRefresh:@"free-space"' "$AD" || fail "Free Up Space must drive the free-space verb"
 grep -q 'not touched' "$AD" || fail "the Free Up Space confirmation must say containers and volumes are not touched"
 
 # Self-sizing (2026-11-24): one checkmark item drives `docker-machine-ctl autosize on|off`, its state
 # from the overview's `autosize` line; a held resize shows as a passive line.
-grep -q '"Size Automatically"' "$AD" || fail "menu must offer 'Size Automatically'"
+grep -q '"Size automatically"' "$ROOT/menubar/MDPreferences.m" || fail "Preferences must offer 'Size automatically'"
 grep -q '@"autosize", (on ? @"off" : @"on")' "$AD" || fail "'Size Automatically' must run ctl autosize on|off"
 grep -q 'isEqualToString:@"autosize"' "$ROOT/menubar/MDOverview.m" || fail "the overview must parse the autosize line"
 grep -q 'isEqualToString:@"autosize-pending"' "$ROOT/menubar/MDOverview.m" || fail "the overview must parse autosize-pending"
 grep -q 'when idle' "$AD" || fail "a held resize shows as 'Resizes to … when idle'"
-echo "docker_menubar_test: OK"
 
 # Live state (2026-11-23): the shell posts a Darwin notification on every change and the app asks
 # overview-status, off the main thread, one at a time. No cache files, no rules of the app's own.
@@ -127,3 +126,53 @@ grep -q 'stringByDeletingLastPathComponent' "$MC" || fail "MDToolPath must look 
 grep -q 'MDToolPath(@"docker-machine-ctl")' "$MC" || fail "ctl must be found through MDToolPath"
 grep -q 'MDToolPath(@"container-tools-get-fusion")' "$ROOT/menubar/AppDelegate.m" || fail "get-fusion must be found through MDToolPath"
 echo "docker_menubar_test: live-state OK"
+
+# The window (2026-12-07): a simplified Docker Desktop, shaped as a Mavericks app. The status menu
+# keeps Docker's state and its start/stop; the window, its menu bar and Preferences have the rest.
+# The panes render ctl's container verbs; while a window is open the app is in the Dock.
+for f in MDMainWindow.m MDContainersPane.m MDPreferences.m MDMainMenu.m MDContainers.m; do
+  grep -q "$f" "$M/CMakeLists.txt" || fail "$f must be built"
+done
+for gone in MDSettingsPane MDTroubleshootPane; do
+  grep -q "$gone" "$M/CMakeLists.txt" && fail "$gone is gone: Preferences, the menus and the drawer replace it"
+done
+# One app identity everywhere it shows: "Mavericks Container Tools" (mavergreen-conventions, Product naming).
+grep -q 'MACOSX_BUNDLE_BUNDLE_NAME "Mavericks Container Tools"' "$M/CMakeLists.txt" || fail "CFBundleName is the app identity"
+grep -q '@"Open Mavericks Container Tools"' "$AD" || fail "the status menu opens the window (no ellipsis: no dialog follows)"
+grep -q '@"Quit Mavericks Container Tools"' "$AD" || fail "the status menu's Quit names the app"
+grep -q 'win.title = @"Mavericks Container Tools"' "$M/MDMainWindow.m" || fail "the window is titled with the app's name"
+grep -q 'NSString \*name = @"Mavericks Container Tools"' "$M/MDMainMenu.m" || fail "About, Hide and Quit name the app"
+grep -rq 'Container Tools for Mavericks' "$M" && fail "'Container Tools for Mavericks' is the prose name, not the app's"
+# The status menu holds still: Start and Stop are both always there, the one that doesn't apply dimmed.
+grep -q 'validateMenuItem' "$AD" || fail "Docker commands are dimmed, not hidden, when they don't apply"
+grep -q 'applicationDockMenu' "$AD" || fail "the Dock icon's menu starts and stops Docker"
+grep -q 'applicationShouldHandleReopen' "$AD" || fail "opening the app again shows the window"
+grep -q 'didActivateNotification' "$AD" || fail "clicking a notification opens the window"
+grep -q 'NSApplicationActivationPolicyRegular' "$AD" || fail "an open window puts the app in the Dock"
+grep -q 'NSApplicationActivationPolicyAccessory' "$AD" || fail "closing the last window takes it out again"
+# Every window command is in the menu bar (Container and Docker menus), with a toolbar and a
+# contextual menu on the same commands.
+for item in '"Container"' '"Docker"' '@"Preferences…"' '@"Show Diagnostics"' '@"Customize Toolbar…"' '@"Bring All to Front"'; do
+  grep -q "$item" "$M/MDMainMenu.m" || fail "the menu bar must have $item"
+done
+grep -q 'commandItems' "$M/MDMainMenu.m" || fail "the Container menu lists the pane's commands"
+grep -q 't.menu = ctx' "$M/MDContainersPane.m" || fail "container rows have a contextual menu"
+grep -q 'NSToolbar' "$M/MDMainWindow.m" || fail "the window's commands are on a toolbar"
+grep -q 'NSDrawer' "$M/MDMainWindow.m" || fail "diagnostics are in the window's drawer"
+grep -q 'sortDescriptorPrototype' "$M/MDContainersPane.m" || fail "the container table sorts by column"
+grep -q 'NSTableViewSelectionHighlightStyleSourceList' "$M/MDContainersPane.m" || fail "projects are in a source list"
+grep -q 'runVerb:@"containers"' "$M/MDContainersPane.m" || fail "the window lists with ctl containers"
+grep -q '@\[@"container", action, c.cid\]' "$M/MDContainersPane.m" || fail "container actions go through ctl container"
+grep -q 'container-logs' "$M/MDContainersPane.m" || fail "logs come from ctl container-logs"
+grep -q 'container-shell' "$M/MDContainersPane.m" || fail "Terminal runs ctl container-shell"
+grep -q 'Its volumes are kept' "$M/MDContainersPane.m" || fail "Remove confirms first and says volumes are kept"
+grep -q 'cancel.keyEquivalent = @"\\r"' "$M/MDContainersPane.m" || fail "Return cancels a Remove: it loses data"
+grep -q 'isEqualToString:@"version 1"' "$M/MDContainers.m" || fail "the container list must check its version line"
+grep -q 'run again with --restart' "$M/MDPreferences.m" || fail "a size that needs a restart is confirmed before restarting"
+grep -q 'runVerb:@"diagnostics"' "$M/MDMainWindow.m" || fail "the drawer shows ctl diagnostics"
+for gone in '@"Show Log"' '@"Show Diagnostics…"' '@"Enlarge VM Disk…"' '@"Start Docker at Login"' 'Troubleshoot'; do
+  grep -q "$gone" "$AD" && fail "the status menu no longer has $gone"
+done
+# Nothing newer than 10.9 (the SDK has none of it; the runtime would crash): a few likely slips.
+grep -nE 'secondaryLabelColor|NSVisualEffectView|NSStackView|labelColor\]|NSGridView' "$M"/*.m && fail "an API newer than 10.9"
+echo "docker_menubar_test: OK"

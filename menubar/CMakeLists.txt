@@ -24,6 +24,7 @@ set_source_files_properties("${MENUBAR_ICON}" PROPERTIES MACOSX_PACKAGE_LOCATION
 
 add_executable(DockerMenu MACOSX_BUNDLE
   main.m AppDelegate.m MDController.m MDWatchers.m MDLoginItem.m MDOverview.m
+  MDContainers.m MDMainWindow.m MDContainersPane.m MDPreferences.m MDMainMenu.m
   "${MENUBAR_ICON}")
 target_compile_options(DockerMenu PRIVATE -fobjc-arc -Wall)
 set_target_properties(DockerMenu PROPERTIES

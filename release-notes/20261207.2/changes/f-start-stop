@@ -1,0 +1,1 @@
+The menu-bar icon's menu always lists Start Docker and Stop Docker, and dims the one that doesn't apply.

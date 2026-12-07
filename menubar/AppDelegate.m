@@ -3,12 +3,20 @@
 #import "MDWatchers.h"
 #import "MDLoginItem.h"
 #import "MDOverview.h"
+#import "MDMainWindow.h"
+#import "MDPreferences.h"
+#import "MDMainMenu.h"
+#import "MDPaneKit.h"
 
-@interface AppDelegate () <NSMenuDelegate>
+NSString * const MDOverviewDidChangeNotification = @"MDOverviewDidChange";
+
+@interface AppDelegate () <NSMenuDelegate, NSUserNotificationCenterDelegate>
 @property (strong) NSStatusItem *statusItem;
-@property (strong) MDController *controller;
+@property (readwrite, strong) MDController *controller;
 @property (strong) MDWatchers *watchers;
-@property (strong) MDOverview *overview;   // what overview-status last said; nil until the first answer
+@property (strong) MDMainWindow *mainWindow;   // made the first time it is shown
+@property (strong) MDPreferences *preferences;  // likewise
+@property (readwrite, strong) MDOverview *overview;   // what overview-status last said; nil until the first answer
 @property (assign) BOOL fetching;            // an overview-status is running
 @property (assign) BOOL fetchAgain;          // something changed while it ran: ask once more after
 @property (strong) NSDate *lastFull;         // when overview-status --full (the image check) last ran
@@ -23,12 +31,17 @@ static const NSTimeInterval kFastSecs = 2, kSlowSecs = 30;
 - (void)applicationDidFinishLaunching:(NSNotification *)note {
   self.statusItem = [[NSStatusBar systemStatusBar] statusItemWithLength:NSSquareStatusItemLength];
   self.controller = [[MDController alloc] init];
+  [NSUserNotificationCenter defaultUserNotificationCenter].delegate = self;
 
   static NSString * const kSeeded = @"MDLoginItemSeeded";
   if (![[NSUserDefaults standardUserDefaults] boolForKey:kSeeded]) {
     [MDLoginItem setEnabled:YES];
     [[NSUserDefaults standardUserDefaults] setBool:YES forKey:kSeeded];
   }
+
+  // With a window of ours open the app is in the Dock and has a menu bar; with none, just the icon.
+  [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(windowWillClose:)
+                                               name:NSWindowWillCloseNotification object:nil];
 
   [self render];   // "Checking Docker…" until the first overview arrives
   __weak AppDelegate *weak = self;
@@ -37,7 +50,7 @@ static const NSTimeInterval kFastSecs = 2, kSlowSecs = 30;
   [self requestOverview];
 }
 
-static BOOL isUp(NSString *s) {   // the VM is powered on, whatever Docker's readiness
+BOOL MDStateIsUp(NSString *s) {   // the VM is powered on, whatever Docker's readiness
   return [s isEqualToString:@"running"] || [s isEqualToString:@"finishing-setup"] ||
          [s isEqualToString:@"needs-attention"];
 }
@@ -65,7 +78,7 @@ static BOOL isChanging(NSString *s) {
 - (void)menuWillOpen:(NSMenu *)menu { [self requestOverview]; }
 
 - (BOOL)diskLow {
-  return isUp(self.overview.state) && [self.overview.disk hasSuffix:@" low"];
+  return MDStateIsUp(self.overview.state) && [self.overview.disk hasSuffix:@" low"];
 }
 
 - (void)render {
@@ -75,8 +88,60 @@ static BOOL isChanging(NSString *s) {
   icon.template = YES;
   [self.statusItem setImage:icon];
   [self.statusItem setToolTip:[self humanState:state]];
-  [self.watchers watchVmxPid:(isUp(state) ? self.overview.vmxPid : 0)];
+  [self.watchers watchVmxPid:(MDStateIsUp(state) ? self.overview.vmxPid : 0)];
   [self rebuildMenuForState:state];
+  [self.mainWindow overviewChanged];
+  [self.preferences overviewChanged];
+  [[NSNotificationCenter defaultCenter] postNotificationName:MDOverviewDidChangeNotification object:self];
+}
+
+- (void)showMainWindow:(id)s {
+  if (!self.mainWindow) self.mainWindow = [[MDMainWindow alloc] init];
+  [self.mainWindow show];
+}
+- (void)showPreferences:(id)s {
+  if (!self.preferences) self.preferences = [[MDPreferences alloc] init];
+  [self.preferences show];
+}
+- (void)comeForward {
+  [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+  if (![NSApp mainMenu].numberOfItems) [NSApp setMainMenu:MDBuildMainMenu(self)];
+  [NSApp activateIgnoringOtherApps:YES];
+}
+- (void)windowWillClose:(NSNotification *)n {
+  NSWindow *closing = n.object;
+  dispatch_async(dispatch_get_main_queue(), ^{   // once it has gone
+    for (NSWindow *w in [NSApp windows])
+      if (w != closing && w.isVisible && (w.styleMask & NSTitledWindowMask)) return;
+    [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+  });
+}
+// The Dock's menu, while the app is in the Dock.
+- (NSMenu *)applicationDockMenu:(NSApplication *)app {
+  NSMenu *m = [[NSMenu alloc] initWithTitle:@""];
+  [m addItemWithTitle:@"Start Docker" action:@selector(doStart:) keyEquivalent:@""].target = self;
+  [m addItemWithTitle:@"Stop Docker" action:@selector(doStop:) keyEquivalent:@""].target = self;
+  return m;
+}
+
+// What each Docker command needs, for every menu and the toolbar: dimmed when it doesn't apply.
+- (BOOL)canPerform:(SEL)a {
+  NSString *s = self.overview.state;
+  BOOL busy = isChanging(s), up = MDStateIsUp(s);
+  if (a == @selector(doStart:))
+    return !busy && ([s isEqualToString:@"stopped"] || ([s isEqualToString:@"host-disk-full"] && self.overview.vmxPid == 0));
+  if (a == @selector(doStop:))         return !busy && up;
+  if (a == @selector(doRestart:))      return !busy && (up || [s isEqualToString:@"stopped"]);
+  if (a == @selector(doRepair:))       return !busy && up;
+  if (a == @selector(doImageUpgrade:)) return !busy && [self.overview.image isEqualToString:@"stale"];
+  if (a == @selector(doFreeSpace:) || a == @selector(doEnlargeDisk:)) return !busy && up;
+  return [self respondsToSelector:a];
+}
+- (BOOL)validateMenuItem:(NSMenuItem *)i { return [self canPerform:i.action]; }
+// Opening the app again (Finder, Spotlight, the Dock) shows the window.
+- (BOOL)applicationShouldHandleReopen:(NSApplication *)app hasVisibleWindows:(BOOL)visible {
+  [self showMainWindow:nil];
+  return NO;
 }
 
 - (NSString *)humanState:(NSString *)s {
@@ -115,8 +180,8 @@ static BOOL isChanging(NSString *s) {
 
   NSMenuItem *header = [m addItemWithTitle:[self humanState:state] action:NULL keyEquivalent:@""];
   header.enabled = NO;
-  if (isUp(state) || [state isEqualToString:@"stopped"]) {
-    NSMenuItem *disk = [m addItemWithTitle:[self diskLineForState:(isUp(state) ? @"running" : state)] action:NULL keyEquivalent:@""];
+  if (MDStateIsUp(state) || [state isEqualToString:@"stopped"]) {
+    NSMenuItem *disk = [m addItemWithTitle:[self diskLineForState:(MDStateIsUp(state) ? @"running" : state)] action:NULL keyEquivalent:@""];
     disk.enabled = NO;
     NSString *held = [self heldResizeLine];
     if (held) { NSMenuItem *h = [m addItemWithTitle:held action:NULL keyEquivalent:@""]; h.enabled = NO; }
@@ -136,42 +201,28 @@ static BOOL isChanging(NSString *s) {
     [m addItemWithTitle:@"Start Docker" action:@selector(doStart:) keyEquivalent:@""];
   } else if ([state isEqualToString:@"absent"] || [state isEqualToString:@"error"]) {
     [m addItemWithTitle:@"Set Up / Repair…" action:@selector(doSetup:) keyEquivalent:@""];
-  } else if (state && ![state isEqualToString:@"creating"] && ![state hasPrefix:@"working"]) {
-    if (isUp(state)) {
+  } else {
+    // Always both, the one that doesn't apply dimmed (validateMenuItem:), so the menu holds still.
+    [m addItemWithTitle:@"Start Docker" action:@selector(doStart:) keyEquivalent:@""];
+    [m addItemWithTitle:@"Stop Docker" action:@selector(doStop:) keyEquivalent:@""];
+    if (MDStateIsUp(state)) {
+      [m addItemWithTitle:@"Restart Docker" action:@selector(doRestart:) keyEquivalent:@""];
       if ([state isEqualToString:@"needs-attention"])
         [m addItemWithTitle:@"Repair Docker" action:@selector(doRepair:) keyEquivalent:@""];
-      [m addItemWithTitle:@"Stop Docker" action:@selector(doStop:) keyEquivalent:@""];
-      [m addItemWithTitle:@"Restart Docker" action:@selector(doRestart:) keyEquivalent:@""];
-      [m addItemWithTitle:@"Free Up Space…" action:@selector(doFreeSpace:) keyEquivalent:@""];
-      [m addItemWithTitle:@"Enlarge VM Disk…" action:@selector(doEnlargeDisk:) keyEquivalent:@""];
-    } else {
-      [m addItemWithTitle:@"Start Docker" action:@selector(doStart:) keyEquivalent:@""];
     }
     // Offer the roll onto the freshly-installed image when the VM is behind (images/containers/volumes
     // are preserved — they live on a separate disk). Drives docker-machine-ctl image-upgrade.
     if ([self.overview.image isEqualToString:@"stale"])
-      [m addItemWithTitle:@"Update VM Image…" action:@selector(doImageUpgrade:) keyEquivalent:@""];
+      [m addItemWithTitle:@"Update VM Image" action:@selector(doImageUpgrade:) keyEquivalent:@""];
   }
 
+  // Everything else (containers, size, disk, startup, log, diagnostics) is in the window.
   [m addItem:[NSMenuItem separatorItem]];
-  [m addItemWithTitle:@"Show Log" action:@selector(showLog:) keyEquivalent:@""];
-  [m addItemWithTitle:@"Show Diagnostics…" action:@selector(doDiagnostics:) keyEquivalent:@""];
+  [m addItemWithTitle:@"Open Mavericks Container Tools" action:@selector(showMainWindow:) keyEquivalent:@""];
   [m addItemWithTitle:@"Check for Updates…" action:@selector(checkForUpdates:) keyEquivalent:@""];
 
   [m addItem:[NSMenuItem separatorItem]];
-  if (self.overview.autosize) {   // an older ctl says nothing about self-sizing: no item
-    NSMenuItem *sz = [m addItemWithTitle:@"Size Automatically" action:@selector(toggleAutosize:) keyEquivalent:@""];
-    sz.state = [self.overview.autosize isEqualToString:@"on"] ? NSOnState : NSOffState;
-  }
-  NSMenuItem *vmLogin = [m addItemWithTitle:@"Start Docker at Login"
-                                     action:@selector(toggleVMLogin:) keyEquivalent:@""];
-  vmLogin.state = [self.overview.login isEqualToString:@"on"] ? NSOnState : NSOffState;
-  // No "Open at Login" toggle for the menu-bar app itself: it's redundant with the OS Login Items
-  // pane (same LSSharedFileList the app self-seeds on first launch), and "Open" reads as nonsense
-  // for a windowless status-bar app. Users manage the app's own login item in System Preferences.
-
-  [m addItem:[NSMenuItem separatorItem]];
-  [m addItemWithTitle:@"Quit Container Tools for Mavericks" action:@selector(terminate:) keyEquivalent:@""];
+  [m addItemWithTitle:@"Quit Mavericks Container Tools" action:@selector(terminate:) keyEquivalent:@""];
 
   for (NSMenuItem *it in m.itemArray) if (it.action && it.action != @selector(terminate:)) it.target = self;
   if (self.statusItem.menu != m) [self.statusItem setMenu:m];
@@ -181,6 +232,18 @@ static BOOL isChanging(NSString *s) {
   NSUserNotification *n = [[NSUserNotification alloc] init];
   n.title = title;
   n.informativeText = text;
+  [[NSUserNotificationCenter defaultUserNotificationCenter] deliverNotification:n];
+}
+// Clicking one of our notifications opens the window; a failure's opens its diagnostics too.
+- (void)userNotificationCenter:(NSUserNotificationCenter *)c didActivateNotification:(NSUserNotification *)n {
+  [self showMainWindow:nil];
+  if ([n.userInfo[@"failed"] boolValue]) [self.mainWindow showDiagnostics];
+}
+- (void)notifyFailure:(NSString *)title {
+  NSUserNotification *n = [[NSUserNotification alloc] init];
+  n.title = title;
+  n.informativeText = @"Click for diagnostics.";
+  n.userInfo = @{@"failed": @YES};
   [[NSUserNotificationCenter defaultUserNotificationCenter] deliverNotification:n];
 }
 
@@ -205,29 +268,29 @@ static BOOL isChanging(NSString *s) {
   NSString *newDisk = [[out componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]] lastObject];
   BOOL ok = (code == 0);
   if ([verb isEqualToString:@"image-upgrade"]) {
-    if (ok) [self notifyTitle:@"Container Tools" text:@"VM image updated."];
-    else    [self notifyTitle:@"Container Tools" text:@"VM image update failed — see Show Log."];
+    if (ok) [self notifyTitle:@"VM Image Updated" text:@"Docker is on the image this version installed."];
+    else    [self notifyFailure:@"Couldn't Update the VM Image"];
     return;
   }
   if ([verb isEqualToString:@"free-space"]) {
-    if (ok) [self notifyTitle:@"Container Tools" text:[self diskLineFrom:newDisk]];
-    else    [self notifyTitle:@"Container Tools" text:@"Freeing up space failed — see Show Log."];
+    if (ok) [self notifyTitle:@"Space Freed Up" text:[self diskLineFrom:newDisk]];
+    else    [self notifyFailure:@"Couldn't Free Up Space"];
     return;
   }
   if ([verb isEqualToString:@"repair"]) {
-    if (ok) [self notifyTitle:@"Container Tools" text:@"Docker is ready."];
-    else    [self notifyTitle:@"Container Tools" text:@"Docker still isn't ready — see Show Diagnostics."];
+    if (ok) [self notifyTitle:@"Docker Is Ready" text:@"The repair worked."];
+    else    [self notifyFailure:@"Docker Still Isn't Ready"];
     return;
   }
   if ([verb isEqualToString:@"enlarge-disk"]) {
-    if (ok) [self notifyTitle:@"Container Tools" text:[self diskLineFrom:newDisk]];
-    else    [self notifyTitle:@"Container Tools" text:@"Enlarging the VM disk failed — see Show Log."];
+    if (ok) [self notifyTitle:@"Disk Enlarged" text:[self diskLineFrom:newDisk]];
+    else    [self notifyFailure:@"Couldn't Enlarge the VM Disk"];
     return;
   }
   if (ok) return;   // start/stop/restart: silent on success
-  if ([verb isEqualToString:@"start"])   [self notifyTitle:@"Container Tools" text:@"Starting Docker failed — see Show Log."];
-  if ([verb isEqualToString:@"stop"])    [self notifyTitle:@"Container Tools" text:@"Stopping Docker failed — see Show Log."];
-  if ([verb isEqualToString:@"restart"]) [self notifyTitle:@"Container Tools" text:@"Restarting Docker failed — see Show Log."];
+  if ([verb isEqualToString:@"start"])   [self notifyFailure:@"Couldn't Start Docker"];
+  if ([verb isEqualToString:@"stop"])    [self notifyFailure:@"Couldn't Stop Docker"];
+  if ([verb isEqualToString:@"restart"]) [self notifyFailure:@"Couldn't Restart Docker"];
 }
 - (void)doStart:(id)s   { [self runAndRefresh:@"start"]; }
 - (void)doStop:(id)s    { [self runAndRefresh:@"stop"]; }
@@ -235,22 +298,6 @@ static BOOL isChanging(NSString *s) {
 - (void)doSetup:(id)s   { [self runAndRefresh:@"setup"]; }
 - (void)doImageUpgrade:(id)s { [self runAndRefresh:@"image-upgrade"]; }
 - (void)doRepair:(id)s { [self runAndRefresh:@"repair"]; }
-
-// What docker-machine-ctl diagnostics says (no key material), in an alert the user can copy from.
-- (void)doDiagnostics:(id)s {
-  [self.controller runVerb:@"diagnostics" completion:^(NSString *out, int code) {
-    NSAlert *a = [[NSAlert alloc] init];
-    a.messageText = @"Container Tools diagnostics";
-    a.informativeText = out.length ? out : @"(No diagnostics; see Show Log.)";
-    [a addButtonWithTitle:@"Copy"];
-    [a addButtonWithTitle:@"Close"];
-    [NSApp activateIgnoringOtherApps:YES];
-    if ([a runModal] == NSAlertFirstButtonReturn) {
-      [[NSPasteboard generalPasteboard] clearContents];
-      [[NSPasteboard generalPasteboard] setString:a.informativeText forType:NSPasteboardTypeString];
-    }
-  }];
-}
 
 // "Disk: 5.2 GB free of 19.1 GB", from the latest overview.
 - (NSString *)diskLineForState:(NSString *)state {
@@ -276,12 +323,12 @@ static BOOL isChanging(NSString *s) {
     a.messageText = @"Free up space on the Docker VM?";
     NSString *what = (code == 0 && out.length) ? out : @"(Docker could not say how much.)";
     a.informativeText = [NSString stringWithFormat:
-      @"This removes unused images and build cache:\n\n%@\n\nImages download again when something "
-       "next needs them. Containers and volumes are not touched.", what];
+      @"Unused images and build cache are removed:\n\n%@\n\nContainers and volumes are not touched.", what];
     [a addButtonWithTitle:@"Free Up Space"];   // first = default
     [a addButtonWithTitle:@"Cancel"];
-    [NSApp activateIgnoringOtherApps:YES];      // a menu-bar extra's alert must come to the front
-    if ([a runModal] == NSAlertFirstButtonReturn) [self runAndRefresh:@"free-space"];
+    MDPresentAlert(a, self.mainWindow.window, ^(NSModalResponse r) {
+      if (r == NSAlertFirstButtonReturn) [self runAndRefresh:@"free-space"];
+    });
   }];
 }
 
@@ -292,27 +339,26 @@ static BOOL isChanging(NSString *s) {
     NSString *plan = [out stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
     NSArray *f = [plan componentsSeparatedByString:@" "];
     NSAlert *a = [[NSAlert alloc] init];
-    [NSApp activateIgnoringOtherApps:YES];      // a menu-bar extra's alert must come to the front
     if (code != 0 || f.count != 4) {
       a.messageText = @"The Docker VM's disk can't be enlarged right now.";
-      a.informativeText = plan.length ? plan : @"(No reason given; see Show Log.)";
+      a.informativeText = plan.length ? plan : @"No reason given; Docker > Show Log has more.";
       [a addButtonWithTitle:@"OK"];
-      [a runModal];
+      MDPresentAlert(a, self.mainWindow.window, nil);
       return;
     }
     a.messageText = [NSString stringWithFormat:@"Enlarge the Docker VM's disk from %@ GB to %@ GB?", f[0], f[1]];
     a.informativeText = [NSString stringWithFormat:
-      @"Docker stops for a few minutes while the disk grows. Images, volumes and containers are kept; "
-       "containers set to restart come back by themselves.\n\nThis needs about %@ GB free on this Mac "
-       "(%@ GB free now). The disk file grows only as Docker uses it.", f[2], f[3]];
+      @"Docker stops for a few minutes. Images, volumes and containers are kept.\n\nThis needs "
+       "about %@ GB free on this Mac (%@ GB free now).", f[2], f[3]];
     [a addButtonWithTitle:@"Enlarge"];   // first = default
     [a addButtonWithTitle:@"Cancel"];
-    if ([a runModal] == NSAlertFirstButtonReturn) [self runAndRefresh:@"enlarge-disk"];
+    MDPresentAlert(a, self.mainWindow.window, ^(NSModalResponse r) {
+      if (r == NSAlertFirstButtonReturn) [self runAndRefresh:@"enlarge-disk"];
+    });
   }];
 }
 
 - (void)doGetFusion:(id)s {
-  [self notifyTitle:@"Container Tools" text:@"Opening the VMware Fusion download (467 MB) in your browser…"];
   NSTask *t = [[NSTask alloc] init];
   t.launchPath = MDToolPath(@"container-tools-get-fusion");
   @try { [t launch]; }
@@ -327,7 +373,7 @@ static BOOL isChanging(NSString *s) {
   [d setBool:YES forKey:kSeeded];
   NSAlert *a = [[NSAlert alloc] init];
   a.messageText = @"VMware Fusion is required";
-  a.informativeText = @"Container Tools needs VMware Fusion to run the Docker VM.";
+  a.informativeText = @"Mavericks Container Tools needs VMware Fusion to run the Docker VM.";
   [a addButtonWithTitle:@"Get VMware Fusion"];   // first = default
   [a addButtonWithTitle:@"Later"];
   if ([a runModal] == NSAlertFirstButtonReturn) [self doGetFusion:nil];
@@ -378,7 +424,7 @@ static BOOL isChanging(NSString *s) {
 }
 
 - (NSImage *)iconForState:(NSString *)state {
-  BOOL running   = isUp(state);
+  BOOL running   = MDStateIsUp(state);
   BOOL working   = isChanging(state);
   BOOL attention = [state isEqualToString:@"no-fusion"] ||
                    [state isEqualToString:@"absent"]    ||
