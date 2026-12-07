@@ -54,8 +54,18 @@ case_standalone_no_ctl() {
 
 case_outside_shared_folder() {
   setup; stub_ctl ready 0
-  MAVERICKS_DOCKER_SHARED_ROOT=/nonexistent-shared-root run alpine true || fail "outside the shared folder still runs"
+  MAVERICKS_DOCKER_SHARED_ROOT=/nonexistent-shared-root MAVERICKS_DOCKER_SHARED_TEMP=/nonexistent-temp run alpine true \
+    || fail "outside the shared folder still runs"
   grep -q 'nonexistent-shared-root' "$WORK/err" || fail "must warn that the VM can't see this folder (got: $(cat "$WORK/err"))"
+  teardown
+}
+
+# The user's temp folder is shared too (docker-machine patch 0004), so a folder in it is no reason to warn.
+case_inside_temp_folder() {
+  setup; stub_ctl ready 0
+  MAVERICKS_DOCKER_SHARED_ROOT=/nonexistent-shared-root MAVERICKS_DOCKER_SHARED_TEMP="$WORK/" run alpine true \
+    || fail "inside the temp folder runs"
+  [ -s "$WORK/err" ] && fail "nothing to warn about inside the shared temp folder (got: $(cat "$WORK/err"))"
   teardown
 }
 
@@ -70,5 +80,6 @@ case_managed_ready
 case_managed_not_ready
 case_standalone_no_ctl
 case_outside_shared_folder
+case_inside_temp_folder
 case_no_image
 echo "docked_test: OK"

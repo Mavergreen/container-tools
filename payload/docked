@@ -31,12 +31,16 @@ if command -v docker-machine-ctl >/dev/null 2>&1; then
   ctx="--context mavericks"
 fi
 
-# VMware Fusion shares only /Users with the VM, so a folder elsewhere shows up empty in /work.
+# VMware Fusion shares /Users and the user's temp folder with the VM (docker-machine patch 0004), so
+# a folder elsewhere shows up empty in /work.
 here=$(pwd -P)
 shared=${MAVERICKS_DOCKER_SHARED_ROOT:-/Users}
+temp=${MAVERICKS_DOCKER_SHARED_TEMP:-$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null || true)}
+temp=$( [ -n "$temp" ] && cd "$temp" 2>/dev/null && pwd -P || true)
 case "$here/" in
   "$shared"/*) ;;
-  *) echo "docked: warning: $here is outside $shared, which is all the Docker VM can see; /work will be empty" >&2 ;;
+  "${temp:-/nonexistent}"/*) ;;
+  *) echo "docked: warning: $here is outside $shared and your temp folder, which are all the Docker VM can see; /work will be empty" >&2 ;;
 esac
 
 tty=""

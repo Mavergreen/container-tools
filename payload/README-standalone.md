@@ -33,4 +33,4 @@ After a restart, bring the VM back with `docker-machine start container-tools`. 
 
 ## `docked`
 
-`docked IMAGE [COMMAND...]` runs one command in a throwaway container on the files in the current folder. It's shorthand for `docker run --rm -it --network host -v "$PWD":/work -w /work IMAGE [COMMAND...]`. The VM can see only folders under `/Users`.
+`docked IMAGE [COMMAND...]` runs one command in a throwaway container on the files in the current folder. It's shorthand for `docker run --rm -it --network host -v "$PWD":/work -w /work IMAGE [COMMAND...]`. The VM can see only folders under `/Users` and your temp folder (`$TMPDIR`).
