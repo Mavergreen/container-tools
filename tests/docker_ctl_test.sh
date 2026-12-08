@@ -523,7 +523,7 @@ EOF
   chmod +x "$BIN/docker-machine"
   t0=$(date +%s); st=$(ov_field state)
   [ $(( $(date +%s) - t0 )) -le 7 ] || fail "overview-status must finish within ~6 s when docker-machine hangs"
-  [ "$st" = error ] || fail "docker-machine not answering -> error (got: $st)"
+  [ -z "$st" ] || fail "docker-machine not answering at first leaves the state out; a minute of it is error (got: $st)"
   teardown
 }
 case_start_prepares_vmx() {
@@ -563,6 +563,24 @@ EOF
   chmod +x "$BIN/docker-machine"
   out=$(ov --full)
   printf '%s\n' "$out" | grep -q '^disk' && fail "a disk read that timed out leaves the line out, so the menu keeps the last value (got: $out)"
+  teardown
+}
+# 2026-12-08: on a sluggish Mac docker-machine status took 6-9 s, past overview's 5 s, and the menu
+# said "error" for a running VM. A slow answer leaves the state out (the menu keeps what it had);
+# only one that stays slow for over a minute is an error.
+case_overview_slow_status_keeps_last() {
+  setup; stub_ready Running ok; stub_launchctl 0
+  cat > "$BIN/docker-machine" <<EOF
+#!/bin/sh
+[ "\$1" = status ] && sleep 30
+exit 0
+EOF
+  chmod +x "$BIN/docker-machine"
+  out=$(ov)
+  printf '%s\n' "$out" | grep -q '^state' && fail "a status that timed out leaves the state out, so the menu keeps it (got: $out)"
+  printf '%s\n' "$out" | grep -q '^disk' && fail "a status that timed out says nothing about the disk (got: $out)"
+  touch -t "$(date -r $(( $(date +%s) - 120 )) +%Y%m%d%H%M.%S 2>/dev/null || date -d @$(( $(date +%s) - 120 )) +%Y%m%d%H%M.%S)" "$MAVERICKS_DOCKER_STATE_DIR/status-slow-since"
+  [ "$(ov_field state)" = error ] || fail "a status slow for over a minute is an error"
   teardown
 }
 case_overview_local_checks_first() {
@@ -958,6 +976,7 @@ case_start_clears_boot_refused
 case_start_prepares_vmx
 case_no_cache_files
 case_overview_disk_timeout_keeps_last
+case_overview_slow_status_keeps_last
 case_overview_local_checks_first
 case_overview_slow_docker_is_running
 case_ensure_ready_retries_refused_boot

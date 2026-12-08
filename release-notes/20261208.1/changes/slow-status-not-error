@@ -1,0 +1,1 @@
+The menu-bar icon no longer says Docker has an error when the Mac is only slow to answer, and says so only if the slowness lasts over a minute.

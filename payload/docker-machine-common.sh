@@ -206,6 +206,7 @@ _status_from() { # docker-machine status
     *)       echo error ;;
   esac
 }
+STATUS_SLOW="$STATE_DIR/status-slow-since"   # when docker-machine status first timed out, in a row
 BOOT_REFUSED="$STATE_DIR/boot-refused"   # the login agent refused to boot: the Mac lacks room (GB needed)
 clear_boot_refused() { rm -f "$BOOT_REFUSED" 2>/dev/null || true; }
 
@@ -548,9 +549,22 @@ overview_status() { # [--full]
   rm -f "$STATE_DIR/state" "$STATE_DIR/readiness" "$STATE_DIR/disk" 2>/dev/null || true   # pre-overview caches
   # The local checks first: a paused VM or a running op must not wait on docker-machine.
   # Its status takes ~1 s, but a cold first call on 10.9 can take 3+.
-  _w=$(_local_status) || _w=$(_status_from "$(machine_status_bounded 5)")
+  # A status that timed out says nothing (2026-12-08: a sluggish Mac took 6-9 s for a running VM,
+  # and the menu said "error"): the state line is left out and the menu keeps what it had. Only one
+  # that stays slow for over a minute is an error, as a wedged VM's would.
+  if ! _w=$(_local_status); then
+    _ms=$(machine_status_bounded 5)
+    if [ "$_ms" = timeout ]; then
+      [ -e "$STATUS_SLOW" ] || : > "$STATUS_SLOW"
+      _sm=$(_mtime "$STATUS_SLOW") || _sm=$(date +%s)
+      if [ $(( $(date +%s) - _sm )) -gt 60 ]; then _w=error; else _w=; fi
+    else
+      rm -f "$STATUS_SLOW"; _w=$(_status_from "$_ms")
+    fi
+  fi
   _disk=
   case "$_w" in
+    "") ;;
     running)
       _a=$(api_state 5); [ "$_a" = ready ] || _w=$_a   # a cold docker info on 10.9 can take 3+ s
       if [ "${1:-}" = --full ]; then   # a read that timed out leaves the line out: keep the last value
@@ -560,7 +574,7 @@ overview_status() { # [--full]
     *) _disk=unknown ;;
   esac
   echo "version $OVERVIEW_VERSION"
-  echo "state $_w"
+  [ -z "$_w" ] || echo "state $_w"
   [ -z "$_disk" ] || echo "disk $_disk"
   _v=$(vm_pid); echo "vmx-pid ${_v:-0}"   # the menu's wire word
   if launchctl list "$AGENT_LABEL" >/dev/null 2>&1; then echo "login on"; else echo "login off"; fi
