@@ -1,3 +1,3 @@
 REPO=https://github.com/docker/cli.git
-REF=v29.10.1
-DIGEST=c48360f51c53d2029ab6721ad4d012f9e14df846
+REF=v29.10.2
+DIGEST=57d3ebd50e85d419aea23dcbab0d012e0863e930
