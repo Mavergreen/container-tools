@@ -7,13 +7,18 @@ set -u
 ROOT=${SEAM_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
 P="$ROOT/payload/vm-provider-fusion.sh"
 fail() { echo "vm_provider_seam_test: FAIL: $*" >&2; exit 1; }
-[ -f "$P" ] || fail "no payload/vm-provider-fusion.sh"
+for P in "$ROOT/payload/vm-provider-fusion.sh" "$ROOT/payload/vm-provider-hvf.sh"; do
+  [ -f "$P" ] || fail "missing $P"
+  _promised=$(sed -n 's/^#   \(vm_[a-z_]*\).*/\1/p' "$P" | sort)
+  _defined=$(sed -n 's/^\(vm_[a-z_]*\)() *{.*/\1/p' "$P" | sort)
+  [ -n "$_promised" ] || fail "$P lists no vm_* interface"
+  [ "$_promised" = "$_defined" ] || fail "$P header and definitions differ: promised [$(echo $_promised)] defined [$(echo $_defined)]"
+done
 
-# Every function the header promises is defined, and nothing else public is.
-_promised=$(sed -n 's/^#   \(vm_[a-z_]*\).*/\1/p' "$P" | sort)
-_defined=$(sed -n 's/^\(vm_[a-z_]*\)() *{.*/\1/p' "$P" | sort)
-[ -n "$_promised" ] || fail "the header lists no vm_* interface"
-[ "$_promised" = "$_defined" ] || fail "header and definitions differ: promised [$(echo $_promised)] defined [$(echo $_defined)]"
+# Both providers must implement the exact same vm_* interface.
+_p_fusion=$(sed -n 's/^\(vm_[a-z_]*\)() *{.*/\1/p' "$ROOT/payload/vm-provider-fusion.sh" | sort)
+_p_hvf=$(sed -n 's/^\(vm_[a-z_]*\)() *{.*/\1/p' "$ROOT/payload/vm-provider-hvf.sh" | sort)
+[ "$_p_fusion" = "$_p_hvf" ] || fail "fusion and hvf providers differ: fusion [$(echo $_p_fusion)] hvf [$(echo $_p_hvf)]"
 
 # The provider-neutral scripts reach Fusion only through it. Comments may name Fusion (they say why);
 # code may not. Allowed: the menu's wire words (vmx-pid, no-fusion) and notify's 'fusion' key.

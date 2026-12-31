@@ -29,20 +29,37 @@ PROFILES=${MAVERICKS_DOCKER_PROFILES:-$HOME/.bash_profile $HOME/.profile $HOME/.
 AGENT_LABEL=dev.mavergreen.container-tools-machine
 AGENT_PLIST=/Library/LaunchAgents/$AGENT_LABEL.plist
 
-# The VM's provider: everything that knows it is VMware Fusion is in vm-provider-fusion.sh, beside this
-# file, and the rest of the payload reaches the VM only through its vm_* functions (2026-11-24).
-for _vp in "${MAVERICKS_DOCKER_VM_PROVIDER:-}" "${CT_HOME:+$CT_HOME/libexec/vm-provider-fusion.sh}" \
-           "${MAVERICKS_DOCKER_COMMON:+${MAVERICKS_DOCKER_COMMON%/*}/vm-provider-fusion.sh}"; do
-  [ -n "$_vp" ] && [ -f "$_vp" ] && { . "$_vp"; break; }
+# The VM's provider: everything provider-specific lives in vm-provider-{hvf,fusion}.sh beside this
+# file, and the rest of the payload reaches the VM only through its vm_* functions.
+# Prefer HVF for new or HVF-backed VMs when Hypervisor + QEMU are present; keep Fusion for an
+# existing .vmx machine or when HVF is absent.
+MACHDIR=${MAVERICKS_DOCKER_MACHDIR:-$HOME/.docker/machine/machines}
+_vp_dir=
+for _d in "${CT_HOME:+$CT_HOME/libexec}" "${MAVERICKS_DOCKER_COMMON:+${MAVERICKS_DOCKER_COMMON%/*}}"; do
+  [ -n "$_d" ] && { [ -f "$_d/vm-provider-hvf.sh" ] || [ -f "$_d/vm-provider-fusion.sh" ]; } && { _vp_dir=$_d; break; }
 done
-command -v vm_pid >/dev/null 2>&1 || { echo "docker-machine-common.sh: no VM provider (vm-provider-fusion.sh) found" >&2; return 1 2>/dev/null || exit 1; }
+if [ -n "${MAVERICKS_DOCKER_VM_PROVIDER:-}" ] && [ -f "$MAVERICKS_DOCKER_VM_PROVIDER" ]; then
+  . "$MAVERICKS_DOCKER_VM_PROVIDER"
+else
+  _vp_hvf="$_vp_dir/vm-provider-hvf.sh"
+  _vp_alt="$_vp_dir/vm-provider-fusion.sh"
+  _use_hvf=0
+  _cfg="$MACHDIR/$MACHINE/config.json"
+  if [ -f "$_vp_hvf" ] && { [ ! -f "$_cfg" ] || grep -q '"DriverName" *: *"hvf"' "$_cfg" 2>/dev/null; }; then
+    . "$_vp_hvf"
+    if vm_provider_present; then _use_hvf=1; fi
+  fi
+  if [ "$_use_hvf" = 0 ] && [ -f "$_vp_alt" ]; then
+    . "$_vp_alt"
+  fi
+fi
+command -v vm_pid >/dev/null 2>&1 || { echo "docker-machine-common.sh: no VM provider found" >&2; return 1 2>/dev/null || exit 1; }
 # Self-sizing (autosize.sh), found the same way.
 for _as in "${MAVERICKS_DOCKER_AUTOSIZE:-}" "${CT_HOME:+$CT_HOME/libexec/autosize.sh}" \
            "${MAVERICKS_DOCKER_COMMON:+${MAVERICKS_DOCKER_COMMON%/*}/autosize.sh}"; do
   [ -n "$_as" ] && [ -f "$_as" ] && { . "$_as"; break; }
 done
 command -v autosize_decide >/dev/null 2>&1 || { echo "docker-machine-common.sh: autosize.sh not found" >&2; return 1 2>/dev/null || exit 1; }
-MACHDIR=${MAVERICKS_DOCKER_MACHDIR:-$HOME/.docker/machine/machines}
 
 legacy_default_exists() { [ -d "$MACHDIR/default" ]; }
 
