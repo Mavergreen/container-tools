@@ -6,10 +6,11 @@ Docker runtime and CLI tools for Mac OS X 10.9 Mavericks.
 
 ## How to use
 
-1. If the Container Tools menu shows "Get VMware Fusion...", select it
-2. Once the Fusion installer has been downloaded, install it
-3. In the Container Tools menu, within a minute, you'll see "Docker: Starting..."
-4. Wait for it to say "Docker: Running"
+Container Tools runs the Docker VM using **Hypervisor for Mavericks** and **QEMU** automatically when both are installed, or **VMware Fusion 8.5** otherwise.
+
+1. Install **Hypervisor for Mavericks** and **QEMU** (or select "Get VMware Fusion..." from the Container Tools menu)
+2. In the Container Tools menu, within a minute, you'll see "Docker: Starting..."
+3. Wait for it to say "Docker: Running"
 
 On reboot, the Docker VM and the Container Tools menu will start automatically.
 

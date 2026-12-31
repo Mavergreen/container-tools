@@ -175,6 +175,7 @@ set(DM_GOPATH   "${MAVERICKS_DOCKER_SRC_CACHE}/docker-machine-${DM_REF}")
 set(DM_SRC      "${DM_GOPATH}/src/github.com/docker/machine")
 set(DM_OUT      "${CMAKE_BINARY_DIR}/docker-machine")
 set(MACHINE_BIN "${DM_OUT}/docker-machine")
+set(MACHINE_HVF_BIN "${DM_OUT}/docker-machine-driver-hvf")
 ExternalProject_Add(docker_machine
   SOURCE_DIR       "${DM_SRC}"
   DOWNLOAD_COMMAND sh "${MavericksShipyard_SCRIPTS}/clone_pinned.sh"
@@ -186,7 +187,7 @@ ExternalProject_Add(docker_machine
                      <SOURCE_DIR> "${DM_OUT}" "${MAVERICKS_DOCKER_GO}" "${DM_GOPATH}"
                      "${MavericksShipyard_SCRIPTS}/apply_patches.sh"
   INSTALL_COMMAND  ""
-  BUILD_BYPRODUCTS "${MACHINE_BIN}"
+  BUILD_BYPRODUCTS "${MACHINE_BIN}" "${MACHINE_HVF_BIN}"
 )
 
 # docker-compose (Compose v2; a go.mod module, not vendored). Simpler than docker-machine:
@@ -261,13 +262,19 @@ add_test(NAME sdk_coverage
 # the clone verifies). Removed 2026-07-31 -- and for the same reason boot2docker's frozen iso_fingerprint
 # and manual iso_boot_proof went too; its supply-chain gate is the digest-verified clone.
 
-# docker-machine through the same 10.9-safety gates.
+# docker-machine and its HVF driver through the same 10.9-safety gates.
 add_test(NAME compat_guard_machine
   COMMAND sh "${MavericksShipyard_SCRIPTS}/assert_binary_compatible.sh" "${MACHINE_BIN}")
 add_test(NAME sdk_coverage_machine
   COMMAND sh "${CMAKE_SOURCE_DIR}/cmake/sdk_coverage.sh"
              --fetch-script "${MavericksShipyard_SCRIPTS}/fetch_sdk.sh"
              "${MACHINE_BIN}")
+add_test(NAME compat_guard_machine_hvf
+  COMMAND sh "${MavericksShipyard_SCRIPTS}/assert_binary_compatible.sh" "${MACHINE_HVF_BIN}")
+add_test(NAME sdk_coverage_machine_hvf
+  COMMAND sh "${CMAKE_SOURCE_DIR}/cmake/sdk_coverage.sh"
+             --fetch-script "${MavericksShipyard_SCRIPTS}/fetch_sdk.sh"
+             "${MACHINE_HVF_BIN}")
 # docker-compose through the same 10.9-safety gates.
 add_test(NAME compat_guard_compose
   COMMAND sh "${MavericksShipyard_SCRIPTS}/assert_binary_compatible.sh" "${COMPOSE_BIN}")
@@ -303,7 +310,7 @@ add_test(NAME sdk_coverage_test
   COMMAND sh "${CMAKE_SOURCE_DIR}/tests/sdk_coverage_test.sh" "${DOCKER_BIN}"
              "${MavericksShipyard_SCRIPTS}/fetch_sdk.sh")
 # Self-contained (no built binary needed).
-foreach(t scaffold_test renovate_test hotplug_source_test docker_resize_test vm_provider_seam_test autosize_policy_test autosize_tick_test docker_compose_test docker_buildx_test go_toolchain_pinned_test go_reproducible_test docked_test relocatable_test docker_machine_patches_test docker_common_test docker_ctl_test docker_ctl_containers_test docker_sync_image_test docker_menubar_test docker_plugin_dir_test postinstall_hook_test)
+foreach(t scaffold_test renovate_test hotplug_source_test docker_resize_test vm_provider_seam_test vm_provider_hvf_test autosize_policy_test autosize_tick_test docker_compose_test docker_buildx_test go_toolchain_pinned_test go_reproducible_test docked_test relocatable_test docker_machine_patches_test docker_common_test docker_ctl_test docker_ctl_containers_test docker_sync_image_test docker_menubar_test docker_plugin_dir_test postinstall_hook_test)
   add_test(NAME ${t} COMMAND sh "${CMAKE_SOURCE_DIR}/tests/${t}.sh")
 endforeach()
 # These need the Mac's own userland (BSD stat -f, sed -i ''). Off macOS (the Linux build job) they

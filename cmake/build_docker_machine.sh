@@ -10,7 +10,8 @@
 set -eu
 SRC=$1; OUT=$2; GO=$3; GP=$4; APPLY=$5
 mkdir -p "$OUT"
-sh "$APPLY" "$SRC" "$(cd "$(dirname "$0")/.." && pwd)/components/docker-machine/patches"
+REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+sh "$APPLY" "$SRC" "$REPO_ROOT/components/docker-machine/patches"
 cd "$SRC"
 unset CC
 export GOPATH="$GP" GO111MODULE=off CGO_ENABLED=1 GOARCH=amd64 GOTOOLCHAIN=local
@@ -21,3 +22,8 @@ export CGO_CFLAGS="-O2 -g -ffile-prefix-map=$PWD=/src -ffile-prefix-map=$(pwd -P
 "$GO" build -trimpath -ldflags "-linkmode=external" -o "$OUT/docker-machine" ./cmd/docker-machine
 [ -f "$OUT/docker-machine" ] || { echo "no docker-machine binary produced" >&2; exit 1; }
 echo "docker-machine: $OUT/docker-machine"
+
+cd "$REPO_ROOT"
+"$GO" build -trimpath -ldflags "-linkmode=external" -o "$OUT/docker-machine-driver-hvf" ./driver-hvf
+[ -f "$OUT/docker-machine-driver-hvf" ] || { echo "no docker-machine-driver-hvf binary produced" >&2; exit 1; }
+echo "docker-machine-driver-hvf: $OUT/docker-machine-driver-hvf"

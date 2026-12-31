@@ -186,6 +186,7 @@ jobs:
           cp "$CROSS/docker-compose/docker-compose" stage/docker-compose
           cp "$CROSS/docker-buildx/docker-buildx"   stage/docker-buildx
           cp "$CROSS/docker-machine/docker-machine" stage/docker-machine
+          cp "$CROSS/docker-machine/docker-machine-driver-hvf" stage/docker-machine-driver-hvf
           cp "$CROSS/lazydocker/lazydocker"        stage/lazydocker
           tar -C stage -czf packaging-inputs.tgz .
           # Record what THIS job built from. The .pkg is assembled from two independent jobs -- these
@@ -397,12 +398,14 @@ jobs:
             --standalone-out "dist/container-tools-$VER-macos-x86_64.tar.gz" \
             --readme payload/README-standalone.md \
             --docker in/docker --compose in/docker-compose --buildx in/docker-buildx --machine in/docker-machine \
+            --machine-hvf in/docker-machine-driver-hvf \
             --lazydocker in/lazydocker --iso iso/boot2docker.iso \
             --updater-app in/container-tools-updater.app \
             --docked payload/docked --sync-helper payload/container-tools-sync-image \
             --bootstrap payload/docker-machine-bootstrap \
             --common payload/docker-machine-common.sh \
             --vm-provider payload/vm-provider-fusion.sh \
+            --vm-provider-hvf payload/vm-provider-hvf.sh \
             --autosize payload/autosize.sh \
             --ctl payload/docker-machine-ctl \
             --migrate payload/docker-machine-migrate \

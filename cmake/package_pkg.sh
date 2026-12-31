@@ -17,8 +17,8 @@
 set -eu
 export COPYFILE_DISABLE=1
 
-OUT=""; ARCHIVE=""; VER=""; DOCKER=""; COMPOSE=""; BUILDX=""; MACHINE=""; LAZY=""; ISO=""; UPD_APP=""; DOCKED=""; SYNC=""
-BOOT=""; COMMON=""; PROVIDER=""; AUTOSIZE=""; CTL=""; MIGRATE=""; GETFUSION=""; MENUBAR=""; HOTPLUG=""; LAUNCHAGENT=""
+OUT=""; ARCHIVE=""; VER=""; DOCKER=""; COMPOSE=""; BUILDX=""; MACHINE=""; MACHINE_HVF=""; LAZY=""; ISO=""; UPD_APP=""; DOCKED=""; SYNC=""
+BOOT=""; COMMON=""; PROVIDER=""; PROVIDER_HVF=""; AUTOSIZE=""; CTL=""; MIGRATE=""; GETFUSION=""; MENUBAR=""; HOTPLUG=""; LAUNCHAGENT=""
 SHIPYARD=""; RES=""; WELCOME=""; README_SA=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -30,6 +30,7 @@ while [ $# -gt 0 ]; do
     --compose) COMPOSE="$2"; shift 2;;
     --buildx) BUILDX="$2"; shift 2;;
     --machine) MACHINE="$2"; shift 2;;
+    --machine-hvf) MACHINE_HVF="$2"; shift 2;;
     --lazydocker) LAZY="$2"; shift 2;;
     --iso) ISO="$2"; shift 2;;
     --updater-app) UPD_APP="$2"; shift 2;;
@@ -38,6 +39,7 @@ while [ $# -gt 0 ]; do
     --bootstrap) BOOT="$2"; shift 2;;
     --common) COMMON="$2"; shift 2;;
     --vm-provider) PROVIDER="$2"; shift 2;;
+    --vm-provider-hvf) PROVIDER_HVF="$2"; shift 2;;
     --autosize) AUTOSIZE="$2"; shift 2;;
     --ctl) CTL="$2"; shift 2;;
     --migrate) MIGRATE="$2"; shift 2;;
@@ -82,6 +84,10 @@ T="$sroot/usr/local/mavergreen/container-tools"
 mkdir -p "$T/bin" "$T/libexec" "$T/lib/docker/cli-plugins" "$T/share"
 install -m 0755 "$DOCKER"  "$T/bin/docker"
 install -m 0755 "$MACHINE" "$T/bin/docker-machine"
+if [ -n "$MACHINE_HVF" ]; then
+  [ -f "$MACHINE_HVF" ] || { echo "package_pkg: missing input: $MACHINE_HVF" >&2; exit 1; }
+  install -m 0755 "$MACHINE_HVF" "$T/bin/docker-machine-driver-hvf"
+fi
 install -m 0755 "$LAZY"    "$T/bin/lazydocker"
 install -m 0755 "$DOCKED"  "$T/bin/docked"
 install -m 0755 "$SYNC"    "$T/bin/container-tools-sync-image"
@@ -91,6 +97,10 @@ install -m 0755 "$MIGRATE" "$T/bin/docker-machine-migrate"
 install -m 0755 "$GETFUSION" "$T/bin/container-tools-get-fusion"
 install -m 0644 "$COMMON"  "$T/libexec/docker-machine-common.sh"
 install -m 0644 "$PROVIDER" "$T/libexec/vm-provider-fusion.sh"
+if [ -n "$PROVIDER_HVF" ]; then
+  [ -f "$PROVIDER_HVF" ] || { echo "package_pkg: missing input: $PROVIDER_HVF" >&2; exit 1; }
+  install -m 0644 "$PROVIDER_HVF" "$T/libexec/vm-provider-hvf.sh"
+fi
 install -m 0644 "$AUTOSIZE" "$T/libexec/autosize.sh"
 install -m 0755 "$HOTPLUG" "$T/libexec/container-tools-hotplug"   # ctl resize's live hot-add
 install -m 0755 "$COMPOSE" "$T/lib/docker/cli-plugins/docker-compose"
