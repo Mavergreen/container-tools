@@ -66,3 +66,31 @@ func TestPickFreePortAndStoppedState(t *testing.T) {
 		t.Fatalf("GetURL when stopped = %v, want ErrHostIsNotRunning", err)
 	}
 }
+
+func TestUserTempHelpers(t *testing.T) {
+	if argv := userTempGetconfArgv(501, ""); len(argv) != 2 || argv[0] != "getconf" {
+		t.Fatalf("non-root argv = %v", argv)
+	}
+	if argv := userTempGetconfArgv(0, ""); argv != nil {
+		t.Fatalf("root without SUDO_USER argv = %v, want nil", argv)
+	}
+	if argv := userTempGetconfArgv(0, "alice"); len(argv) != 5 || argv[2] != "alice" {
+		t.Fatalf("sudo argv = %v", argv)
+	}
+	dir, err := ioutil.TempDir("", "hvf-usertemp-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	got, ok := canonicalUserTemp(dir)
+	if !ok || got == "" {
+		t.Fatalf("canonicalUserTemp(%q) = %q, %v; want ok", dir, got, ok)
+	}
+	if _, ok := canonicalUserTemp("relative/path"); ok {
+		t.Fatal("expected relative path to be rejected")
+	}
+	cmd := userTempMountCommand("/private/var/folders/xx/abc/T")
+	if cmd == "" {
+		t.Fatal("expected non-empty mount command")
+	}
+}

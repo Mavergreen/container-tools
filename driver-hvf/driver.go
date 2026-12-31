@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -275,6 +276,53 @@ func (d *Driver) Create() error {
 	return d.Start()
 }
 
+var userTempPathOK = regexp.MustCompile(`^/[A-Za-z0-9/._+-]*$`)
+
+func userTempGetconfArgv(euid int, sudoUser string) []string {
+	if euid != 0 {
+		return []string{"getconf", "DARWIN_USER_TEMP_DIR"}
+	}
+	if sudoUser == "" || sudoUser == "root" {
+		return nil
+	}
+	return []string{"sudo", "-u", sudoUser, "getconf", "DARWIN_USER_TEMP_DIR"}
+}
+
+func canonicalUserTemp(raw string) (string, bool) {
+	if raw == "" || !filepath.IsAbs(raw) {
+		return "", false
+	}
+	dir, err := filepath.EvalSymlinks(raw)
+	if err != nil || !userTempPathOK.MatchString(dir) {
+		return "", false
+	}
+	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
+		return "", false
+	}
+	return dir, true
+}
+
+func resolveUserTempDir() string {
+	argv := userTempGetconfArgv(os.Geteuid(), os.Getenv("SUDO_USER"))
+	if argv == nil {
+		return ""
+	}
+	out, err := exec.Command(argv[0], argv[1:]...).Output()
+	if err != nil {
+		return ""
+	}
+	dir, ok := canonicalUserTemp(strings.TrimSpace(string(out)))
+	if !ok {
+		return ""
+	}
+	return dir
+}
+
+func userTempMountCommand(dir string) string {
+	link := "[ -L /var/folders ] || { [ -d /var/folders ] && [ -z \"$(sudo find /var/folders ! -type d | head -n 1)\" ] && sudo find /var/folders -depth -type d -exec rmdir {} \\;; [ -e /var/folders ] || sudo ln -s /private/var/folders /var/folders; }"
+	return "sudo mkdir -p " + dir + " && sudo mount -t 9p -o trans=virtio,version=9p2000.L UserTemp " + dir + "; rc=$?; " + link + "; exit $rc"
+}
+
 func (d *Driver) qemuHas9p(qemu string) bool {
 	cmd := exec.Command(qemu, "-device", "help")
 	cmd.Env = os.Environ()
@@ -389,8 +437,13 @@ func (d *Driver) Start() error {
 	}
 
 	has9p := !d.NoShare && d.qemuHas9p(qemu)
+	userTempDir := ""
 	if has9p {
 		args = append(args, "-virtfs", "local,path=/Users,mount_tag=Users,security_model=none")
+		if dir := resolveUserTempDir(); dir != "" {
+			userTempDir = dir
+			args = append(args, "-virtfs", "local,path="+dir+",mount_tag=UserTemp,security_model=none")
+		}
 	}
 
 	logFile, err := os.OpenFile(d.ResolveStorePath("qemu.log"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
@@ -431,6 +484,11 @@ func (d *Driver) Start() error {
 			if has9p {
 				_, _ = drivers.RunSSHCommandFromDriver(d,
 					"sudo mkdir -p /Users && sudo mount -t 9p -o trans=virtio,version=9p2000.L Users /Users")
+				if userTempDir != "" {
+					if _, err := drivers.RunSSHCommandFromDriver(d, userTempMountCommand(userTempDir)); err != nil {
+						log.Warnf("cannot mount temp folder %s in the VM (%v); binds from it won't work", userTempDir, err)
+					}
+				}
 			}
 			return nil
 		}
