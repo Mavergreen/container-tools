@@ -27,7 +27,7 @@ _hvf_cfg() { echo "$MACHDIR/$MACHINE/config.json"; }
 _hvf_pidfile() { echo "$MACHDIR/$MACHINE/qemu.pid"; }
 _hvf_disk() { echo "$MACHDIR/$MACHINE/disk.raw"; }
 _hvf_qemu() {
-  for _q in "${HVF_QEMU_PATH:-}" /usr/local/mavergreen/bin/qemu-system-x86_64 "$HOME/qemu/qemu-system-x86_64"; do
+  for _q in "${HVF_QEMU_PATH:-}" "${CT_HOME:+$CT_HOME/../bin/qemu-system-x86_64}" "${CT_HOME:+$CT_HOME/../qemu/bin/qemu-system-x86_64}" "$HOME/qemu/qemu-system-x86_64"; do
     [ -n "$_q" ] && [ -x "$_q" ] && { echo "$_q"; return 0; }
   done
   command -v qemu-system-x86_64 2>/dev/null || return 1
